@@ -12,7 +12,6 @@ use super::*;
 use crate::math::Vec2;
 use crate::model::{Composition, Mask, PathData, Transform};
 use crate::property::Property;
-use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -56,7 +55,6 @@ fn layer_with_masks(masks: Vec<Mask>) -> Layer {
     precomp_size: None,
     masks,
     matte: None,
-    matte_src: false,
     solid: None,
     time_remap: None,
     auto_orient: false,

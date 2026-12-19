@@ -266,47 +266,36 @@ impl ShapeWalker<'_> {
           // stroke-heavy 64px frames).
           let margin = hw * miter_limit.max(1.5);
           let skip_clip = self.contour_clip_is_noop_inflated(contour, margin);
-          pieces.clear();
-          {
+          // Clip each open dash before expanding the next one. Its full
+          // cap outline may lie entirely outside the canvas.
+          let mut stroke = |walker: &mut Self, points: &[Vec2], anchors: &[bool], closed: bool| -> Result<()> {
             let target = if skip_clip { &mut contours } else { &mut pieces };
-            if pattern.is_empty() {
-              stroke_polyline(
-                &contour.points,
-                &contour.anchors,
-                *closed,
-                *hw,
-                *cap,
-                *join,
-                *miter_limit,
-                &mut self.scratch.pts_pool,
-                &mut self.scratch.stroke_segments,
-                target,
-                solo,
-                &self.scratch.budget,
-              )?;
-            } else {
-              for (piece, piece_anchors) in crate::geometry::dash_polyline_bounded(&contour.points, &contour.anchors, *closed, pattern, *dash_offset, &self.scratch.budget)? {
-                stroke_polyline(
-                  &piece,
-                  &piece_anchors,
-                  false,
-                  *hw,
-                  *cap,
-                  *join,
-                  *miter_limit,
-                  &mut self.scratch.pts_pool,
-                  &mut self.scratch.stroke_segments,
-                  target,
-                  false,
-                  &self.scratch.budget,
-                )?;
+            stroke_polyline(
+              points,
+              anchors,
+              closed,
+              *hw,
+              *cap,
+              *join,
+              *miter_limit,
+              &mut walker.scratch.pts_pool,
+              &mut walker.scratch.stroke_segments,
+              target,
+              solo,
+              &walker.scratch.budget,
+            )?;
+            if !skip_clip {
+              for piece in pieces.drain(..) {
+                contours.push(walker.clip_all_owned(piece)?);
               }
             }
-          }
-          if !skip_clip {
-            for p in pieces.drain(..) {
-              let clipped = self.clip_all_owned(p)?;
-              contours.push(clipped);
+            Ok(())
+          };
+          if pattern.is_empty() {
+            stroke(self, &contour.points, &contour.anchors, *closed)?;
+          } else {
+            for (piece, piece_anchors) in crate::geometry::dash_polyline_bounded(&contour.points, &contour.anchors, *closed, pattern, *dash_offset, &self.scratch.budget)? {
+              stroke(self, &piece, &piece_anchors, false)?;
             }
           }
         }

@@ -1588,7 +1588,6 @@ fn parse_layer(
   let mut has_mask = false;
   let mut paint_count = 0usize;
   let mut matte: Option<u8> = None;
-  let mut matte_src = false;
   let mut solid_w = 0.0f32;
   let mut solid_h = 0.0f32;
   let mut solid_color: Option<Color> = None;
@@ -1664,7 +1663,8 @@ fn parse_layer(
         }
       }
       b"td" => {
-        matte_src = parse_f32(c)? != 0.0;
+        // Validate the marker. The next layer's tt determines matte usage.
+        parse_f32(c)?;
       }
       b"ao" => {
         auto_orient = parse_bool(c)?;
@@ -1773,7 +1773,6 @@ fn parse_layer(
     precomp_size,
     masks,
     matte,
-    matte_src,
     solid,
     time_remap,
     auto_orient,

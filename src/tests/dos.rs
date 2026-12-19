@@ -2751,7 +2751,7 @@ fn pr11_nested_compounding_repeaters_stay_bounded() {
     ]}]
   }"#;
   crate::composition::parse::with_limits_check(false, || Composition::parse(json.as_bytes(), &Limits::default())).unwrap();
-  assert_lottie!(json.clone(), 64, 0, 2);
+  assert_lottie!(json, 64, 0, 2);
   assert_lottie!(
     json,
     64,
@@ -2780,7 +2780,7 @@ fn pr11_repeater_multiplied_dashed_stroke_stays_bounded() {
     ]}]
   }"#;
   crate::composition::parse::with_limits_check(false, || Composition::parse(json.as_bytes(), &Limits::default())).unwrap();
-  assert_lottie!(json.clone(), 64, 0, 2);
+  assert_lottie!(json, 64, 0, 2);
   assert_lottie!(
     json,
     64,
@@ -2812,7 +2812,7 @@ fn pr11_nested_group_repeater_multiplied_dash_stays_bounded() {
     ]}]
   }"#;
   crate::composition::parse::with_limits_check(false, || Composition::parse(json.as_bytes(), &Limits::default())).unwrap();
-  assert_lottie!(json.clone(), 64, 0, 2);
+  assert_lottie!(json, 64, 0, 2);
   assert_lottie!(
     json,
     64,
@@ -2838,7 +2838,7 @@ fn pr11_animated_polystar_points_stays_bounded() {
     ]}]
   }"#;
   crate::composition::parse::with_limits_check(false, || Composition::parse(json.as_bytes(), &Limits::default())).unwrap();
-  assert_lottie!(json.clone(), 64, 0, 2);
+  assert_lottie!(json, 64, 0, 2);
   assert_lottie!(
     json,
     64,
@@ -2866,7 +2866,7 @@ fn pr11_dashed_polystar_tiny_period_stays_bounded() {
     ]}]
   }"#;
   crate::composition::parse::with_limits_check(false, || Composition::parse(json.as_bytes(), &Limits::default())).unwrap();
-  assert_lottie!(json.clone(), 64, 0, 2);
+  assert_lottie!(json, 64, 0, 2);
   assert_lottie!(
     json,
     64,
@@ -2894,7 +2894,7 @@ fn pr11_dashed_rect_tiny_period_stays_bounded() {
     ]}]
   }"#;
   crate::composition::parse::with_limits_check(false, || Composition::parse(json.as_bytes(), &Limits::default())).unwrap();
-  assert_lottie!(json.clone(), 64, 0, 2);
+  assert_lottie!(json, 64, 0, 2);
   assert_lottie!(
     json,
     64,

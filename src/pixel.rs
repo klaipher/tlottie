@@ -9,6 +9,7 @@ pub(crate) const fn pack_premultiplied_rgba(red: u32, green: u32, blue: u32, alp
   (alpha << 24) | (blue << 16) | (green << 8) | red
 }
 
+#[cfg(any(test, feature = "cli", all(feature = "wasm", target_arch = "wasm32")))]
 /// Converts one premultiplied RGBA8 word to straight-alpha RGBA8.
 #[inline]
 pub(crate) fn premultiplied_rgba_to_straight(pixel: u32) -> [u8; 4] {
@@ -30,6 +31,7 @@ pub(crate) fn premultiplied_rgba_to_straight(pixel: u32) -> [u8; 4] {
 /// transparent and opaque pixels. Groups containing partial alpha use the
 /// scalar oracle because simd128 has no integer division instruction for
 /// the un-premultiplication step.
+#[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
 pub(crate) fn premultiplied_rgba_to_straight_slice(src: &[u32], dst: &mut [u8]) {
   #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
   premultiplied_rgba_to_straight_slice_wasm(src, dst);
@@ -37,6 +39,7 @@ pub(crate) fn premultiplied_rgba_to_straight_slice(src: &[u32], dst: &mut [u8]) 
   premultiplied_rgba_to_straight_slice_scalar(src, dst);
 }
 
+#[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
 pub(crate) fn premultiplied_rgba_to_straight_slice_scalar(src: &[u32], dst: &mut [u8]) {
   for (&pixel, rgba) in src.iter().zip(dst.chunks_exact_mut(4)) {
     rgba.copy_from_slice(&premultiplied_rgba_to_straight(pixel));
@@ -45,6 +48,7 @@ pub(crate) fn premultiplied_rgba_to_straight_slice_scalar(src: &[u32], dst: &mut
 
 /// Expands Alpha8 pixels into straight-alpha RGBA8 using one constant RGB
 /// color encoded as `0x00RRGGBB`.
+#[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
 pub(crate) fn alpha8_to_rgba_slice(src: &[u8], dst: &mut [u8], color: u32) {
   #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
   alpha8_to_rgba_slice_wasm(src, dst, color);
@@ -52,6 +56,7 @@ pub(crate) fn alpha8_to_rgba_slice(src: &[u8], dst: &mut [u8], color: u32) {
   alpha8_to_rgba_slice_scalar(src, dst, color);
 }
 
+#[cfg(any(test, all(feature = "wasm", target_arch = "wasm32")))]
 pub(crate) fn alpha8_to_rgba_slice_scalar(src: &[u8], dst: &mut [u8], color: u32) {
   let red = (color >> 16) as u8;
   let green = (color >> 8) as u8;
@@ -61,7 +66,7 @@ pub(crate) fn alpha8_to_rgba_slice_scalar(src: &[u8], dst: &mut [u8], color: u32
   }
 }
 
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[cfg(all(any(test, feature = "wasm"), target_arch = "wasm32", target_feature = "simd128"))]
 fn alpha8_to_rgba_slice_wasm(src: &[u8], dst: &mut [u8], color: u32) {
   use core::arch::wasm32::{u8x16, u8x16_swizzle, v128, v128_load, v128_or, v128_store};
 
@@ -95,7 +100,7 @@ fn alpha8_to_rgba_slice_wasm(src: &[u8], dst: &mut [u8], color: u32) {
   }
 }
 
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[cfg(all(any(test, feature = "wasm"), target_arch = "wasm32", target_feature = "simd128"))]
 fn premultiplied_rgba_to_straight_slice_wasm(src: &[u32], dst: &mut [u8]) {
   use core::arch::wasm32::{u8x16, u8x16_swizzle, v128, v128_and, v128_load, v128_store};
   let replicate_alpha = u8x16(3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15);

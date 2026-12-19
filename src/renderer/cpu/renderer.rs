@@ -44,6 +44,16 @@ struct StaticBitmap {
   pixels: Vec<u32>,
 }
 
+// FrameWalker also serves backends without a full-size color surface.
+// Bound a single CPU color plane before binding pixels or growing the
+// Alpha8 fallback, independently of the area-scaled layer budget.
+fn check_color_plane(pixel_count: usize) -> Result<()> {
+  if pixel_count > crate::Limits::default().max_render_bytes / core::mem::size_of::<u32>() {
+    return Err(crate::Error::LimitExceeded(crate::Limit::RenderMemory));
+  }
+  Ok(())
+}
+
 impl CPURenderer {
   /// Creates a CPU renderer owning its composition.
   pub fn new(comp: Composition) -> Self {
@@ -103,7 +113,8 @@ impl CPURenderer {
   /// Resource limits can interrupt a frame with [`crate::Error::LimitExceeded`].
   /// Discard the partially rendered output on error; the renderer remains usable.
   pub fn render(&mut self, frame: f32, pixels: &mut [u32], width: u32, height: u32, options: crate::RenderOptions) -> Result<()> {
-    crate::renderer::frame::budget::canvas_size(width, height)?;
+    let pixel_count = crate::renderer::frame::budget::canvas_size(width, height)?;
+    check_color_plane(pixel_count)?;
     if !self.model_validated {
       crate::renderer::frame::budget::validate_model(&self.comp)?;
       self.model_validated = true;
@@ -135,7 +146,6 @@ impl CPURenderer {
       self.row_bounds_pool.clear();
     }
     if result.is_ok() && options.clear && self.comp.is_static() {
-      let pixel_count = (width as usize).saturating_mul(height as usize);
       let cache_fits = pixel_count.checked_mul(core::mem::size_of::<u32>()).is_some_and(|bytes| bytes <= STATIC_BITMAP_CACHE_BYTES);
       if cache_fits {
         let Some(rendered) = pixels.get(..pixel_count) else {
@@ -166,24 +176,15 @@ impl CPURenderer {
   /// Renders a frame directly into a one-byte-per-pixel alpha mask.
   /// Discard the output on error, as with [`Self::render`].
   pub fn render_alpha8(&mut self, frame: f32, alpha: &mut [u8], width: u32, height: u32, mut options: crate::RenderOptions) -> Result<()> {
-    crate::renderer::frame::budget::canvas_size(width, height)?;
+    let pixel_count = crate::renderer::frame::budget::canvas_size(width, height)?;
     if !self.model_validated {
       crate::renderer::frame::budget::validate_model(&self.comp)?;
       self.model_validated = true;
     }
-    let limits = crate::Limits::default();
-    if width == 0 || height == 0 || width > limits.max_dimension || height > limits.max_dimension {
-      return Err(crate::Error::InvalidLottie {
-        offset: 0,
-        what: "render size out of range",
-      });
+    let needs_color = composition_uses_luma_matte(&self.comp);
+    if needs_color {
+      check_color_plane(pixel_count)?;
     }
-    let Some(pixel_count) = (width as usize).checked_mul(height as usize) else {
-      return Err(crate::Error::InvalidLottie {
-        offset: 0,
-        what: "render size overflow",
-      });
-    };
     let Some(target) = alpha.get_mut(..pixel_count) else {
       return Err(crate::Error::InvalidLottie {
         offset: 0,
@@ -194,9 +195,9 @@ impl CPURenderer {
     // be evaluated by an alpha-only backend. Keep a reusable RGBA fallback
     // for those uncommon compositions; ordinary Alpha8 rendering never
     // allocates or converts a color bitmap.
-    if composition_uses_luma_matte(&self.comp) {
+    if needs_color {
       let mut color = core::mem::take(&mut self.alpha_fallback);
-      if color.try_reserve(pixel_count.saturating_sub(color.len())).is_err() {
+      if color.try_reserve_exact(pixel_count.saturating_sub(color.len())).is_err() {
         return Err(crate::Error::LimitExceeded(crate::Limit::RenderMemory));
       }
       color.resize(pixel_count, 0);

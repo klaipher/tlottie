@@ -248,7 +248,7 @@ impl RenderScratch {
         b[y * width + x0..y * width + x1].fill(0);
       }
     }
-    if self.surface_u32.len() < SCRATCH_POOL_CAP {
+    if !b.is_empty() && self.surface_u32.len() < SCRATCH_POOL_CAP {
       self.surface_u32.push(b);
     }
   }

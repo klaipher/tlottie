@@ -118,7 +118,16 @@ impl CPURenderer {
     render(&mut *reset.0)
   }
 
+  fn ensure_surface(&mut self) {
+    if let Some(surface) = self.surfaces.last_mut() {
+      if surface.is_empty() {
+        *surface = self.state.take_surface_u32(self.width.saturating_mul(self.height));
+      }
+    }
+  }
+
   fn active(&mut self) -> &mut [u32] {
+    self.ensure_surface();
     match self.surfaces.last_mut() {
       Some(surface) => surface,
       None => match self.bitmap {
@@ -141,6 +150,7 @@ impl CPURenderer {
     if self.solid_repeat.skip(&geometry, paint, retained) {
       return;
     }
+    self.ensure_surface();
     let work = (!retained).then(|| (self.state.take_raster(self.width, self.height), self.state.take_cells(self.width, self.height)));
     let scratch = &mut self.state;
     let pixels = match self.surfaces.last_mut() {
@@ -218,8 +228,8 @@ impl CPURenderer {
         let source_dirty = self.surface_dirty.pop().unwrap_or_else(DirtyBox::empty);
         let source_rows = self.surface_rows.pop().unwrap_or_default();
         let width = self.width;
-        composite_over_rows(self.active(), &source, width, &source_rows, source_dirty, opacity);
         if !source_dirty.is_empty() {
+          composite_over_rows(self.active(), &source, width, &source_rows, source_dirty, opacity);
           self.mark_active_dirty(source_dirty, &source_rows);
         }
         self.state.put_surface_u32(source, self.width, &source_rows);
@@ -231,6 +241,11 @@ impl CPURenderer {
         };
         let target_dirty = self.surface_dirty.pop().unwrap_or_else(DirtyBox::empty);
         let target_rows = self.surface_rows.pop().unwrap_or_default();
+        // An untouched source represents transparent black, including
+        // when an inverted matte must preserve the whole target.
+        if !target_dirty.is_empty() {
+          self.ensure_surface();
+        }
         let Some(source) = self.surfaces.pop() else {
           return;
         };
@@ -251,8 +266,8 @@ impl CPURenderer {
           }
         }
         let width = self.width;
-        composite_over_rows(self.active(), &target, width, &target_rows, target_dirty, opacity);
         if !target_dirty.is_empty() {
+          composite_over_rows(self.active(), &target, width, &target_rows, target_dirty, opacity);
           self.mark_active_dirty(target_dirty, &target_rows);
         }
         self.state.put_surface_u32(target, self.width, &target_rows);
@@ -611,11 +626,12 @@ fn fill_gradient<const TRACK_ROWS: bool>(
 impl FrameRenderer for CPURenderer {
   fn save_layer(&mut self) {
     self.solid_repeat = Default::default();
-    let layer = self.state.take_surface_u32(self.width.saturating_mul(self.height));
+    // A precomp can descend through many nested mattes before its
+    // target receives any pixels. Allocate that plane on first use.
     let mut rows = self.row_bounds_pool.pop().unwrap_or_default();
     rows.clear();
     rows.resize(self.height, RowBounds::empty());
-    self.surfaces.push(layer);
+    self.surfaces.push(Default::default());
     self.surface_dirty.push(DirtyBox::empty());
     self.surface_rows.push(rows);
   }
