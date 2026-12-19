@@ -4,6 +4,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::{Deref, DerefMut};
 
+#[cfg(all(target_pointer_width = "64", any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android", target_os = "freebsd")))]
 const MAP_THRESHOLD: usize = 1 << 20;
 
 pub(crate) struct Surface {
