@@ -13,3 +13,5 @@ The nanogram branch starts at dkaraush/tlottie 59164037c284f877c75b9b791d2cdd098
   when updating the renderer.
 - Check the CPU, standard library and C API feature set, the single-threaded
   optimized unit suite and the CLI and browser feature boundaries after rebases.
+- Keep mapping thresholds out of heap-only builds such as watchOS. Verify the arm64_32,
+  arm64 and simulator watchOS static libraries with warnings as errors.
