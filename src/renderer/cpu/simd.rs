@@ -1617,7 +1617,6 @@ fn alpha_mask_combine_scalar(dst: &mut [u8], src: &[u8], mode: u8, inverted: boo
   }
 }
 
-#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 /// Alpha matting of a `u32` RGBA surface: every channel of `dst` is scaled by
 /// `(alpha * opacity + 127) / 255` (or its inverse when `inverted`), where
 /// `alpha` is the source pixel's alpha. Matches `executor::apply_matte` kinds
@@ -1625,6 +1624,7 @@ fn alpha_mask_combine_scalar(dst: &mut [u8], src: &[u8], mode: u8, inverted: boo
 /// (zero) short-circuits are reproduced by the general `(ch * factor + 127) / 255`
 /// rounding, so the SIMD path runs the general formula with no branches and stays
 /// bit-for-bit identical. Channel-order independent (all channels share one factor).
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn apply_matte_alpha(dst: &mut [u32], src: &[u32], source_opacity: u8, inverted: bool) {
   let n = dst.len().min(src.len());
   #[cfg(target_arch = "aarch64")]

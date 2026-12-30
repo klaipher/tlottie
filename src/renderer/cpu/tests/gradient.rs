@@ -81,3 +81,32 @@ fn lut_retains_uniform_alpha_metadata_from_stops() {
   let varying = build_gradient_lut(&FloatList(varying), 2, 1.0);
   assert_eq!(varying.uniform_alpha(), None);
 }
+
+/// A canvas made to replay retained coverage has no rasterizers. A paint whose
+/// coverage is not there after all is skipped: it must not end the process.
+#[test]
+fn fresh_fill_without_rasterizers_draws_nothing() {
+  use crate::geometry::Contour;
+  use crate::math::{Color, Mat2x3, Vec2};
+  let square = |s: f32| Contour {
+    points: vec![Vec2 { x: 0.0, y: 0.0 }, Vec2 { x: s, y: 0.0 }, Vec2 { x: s, y: s }, Vec2 { x: 0.0, y: s }],
+    anchors: Vec::new(),
+    inv_lin: None,
+  };
+  let contours = [square(16.0)];
+  let lut = [0xffff_ffffu32; GRADIENT_LUT_SIZE];
+  let map = radial_map(Vec2 { x: 0.0, y: 0.0 }, Vec2 { x: 16.0, y: 0.0 }, Mat2x3::IDENTITY, 0.0, 0.0);
+  let color = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 };
+  let rule = crate::model::FillRule::NonZero;
+  let at = crate::renderer::frame::Point::default();
+  let mut pixels = vec![0u32; 32 * 32];
+  for sparse in [false, true] {
+    let mut cache = CovCache::default();
+    let mut canvas = Canvas::with_retained_rows(&mut pixels, 32, 32, true, None);
+    canvas.raster_mode = Some(sparse);
+    canvas.fill_translated::<false>(&mut cache, 1, &contours, at, rule, color, 1.0);
+    canvas.fill_gradient_translated::<false>(&mut cache, 1, 2, &contours, at, rule, &lut, &map);
+    canvas.fill_gradient_translated_alpha::<false>(&mut cache, 1, 2, &contours, at, rule, &lut, &map, 128);
+  }
+  assert!(pixels.iter().all(|&p| p == 0));
+}

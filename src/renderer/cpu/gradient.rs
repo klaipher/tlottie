@@ -227,7 +227,6 @@ impl Canvas<'_> {
     self.fill_gradient_translated_with_metadata::<TRACK_ROWS>(cache, key, src_key, contours, translation, rule, lut, map, lut_opaque);
   }
 
-  #[allow(clippy::expect_used, reason = "set by the code just above")]
   #[allow(clippy::too_many_arguments)]
   pub(crate) fn fill_gradient_translated_with_metadata<const TRACK_ROWS: bool>(
     &mut self,
@@ -392,7 +391,7 @@ impl Canvas<'_> {
       // Mode S: spans feed the same gradient_row math through a
       // synthesized uniform cov row.
       drop(src_entry);
-      let cells = self.cells.as_mut().expect("fresh gradient requires cell rasterizer");
+      let Some(cells) = self.cells.as_mut() else { return };
       cells.reset();
       cells.fill_contours_translated(contours, translation.x, translation.y);
       let capture = cache.capture_enabled();
@@ -439,7 +438,7 @@ impl Canvas<'_> {
       cache.insert(key, entry);
       return;
     }
-    let raster = self.raster.as_mut().expect("fresh gradient requires dense rasterizer");
+    let Some(raster) = self.raster.as_mut() else { return };
     raster.reset();
     raster.fill_contours_translated(contours, translation.x, translation.y);
     let (row_cap, data_cap) = if cache.capture_enabled() { raster.capture_capacities() } else { (0, 0) };
@@ -485,7 +484,7 @@ impl Canvas<'_> {
     }
   }
 
-  #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "ranges and positions are clamped to the lengths above")]
+  #[allow(clippy::indexing_slicing, reason = "each range ends at the length the buffer was just given, or is cut at it")]
   pub(crate) fn fill_gradient_translated_alpha<const TRACK_ROWS: bool>(
     &mut self,
     cache: &mut CovCache,
@@ -630,7 +629,7 @@ impl Canvas<'_> {
     let capture = capture_enabled;
     if self.raster_mode.unwrap_or_else(|| mode_s_wins(contours, w * self.h)) {
       // Mode S: spans feed the same source math through a synthesized row.
-      let cells = self.cells.as_mut().expect("fresh gradient requires cell rasterizer");
+      let Some(cells) = self.cells.as_mut() else { return };
       cells.reset();
       cells.fill_contours_translated(contours, translation.x, translation.y);
       let mut spans: Vec<u64> = core::mem::take(&mut self.span_buf);
@@ -679,7 +678,7 @@ impl Canvas<'_> {
       }
       return;
     }
-    let raster = self.raster.as_mut().expect("fresh gradient requires dense rasterizer");
+    let Some(raster) = self.raster.as_mut() else { return };
     raster.reset();
     raster.fill_contours_translated(contours, translation.x, translation.y);
     let (row_cap, data_cap) = if capture { raster.capture_capacities() } else { (0, 0) };

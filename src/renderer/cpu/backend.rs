@@ -293,7 +293,6 @@ impl CPURenderer {
     }
   }
 
-  #[allow(clippy::expect_used, reason = "set by the code just above")]
   fn apply_mask(&mut self, geometry: crate::renderer::frame::Geometry<'_>, mode: u8, inverted: bool, opacity: u8, first: bool, last: bool) {
     self.solid_repeat = Default::default();
     let len = self.width.saturating_mul(self.height);
@@ -314,7 +313,7 @@ impl CPURenderer {
           let antialias = self.antialias;
           modulate_single_mask_spans(self.active(), &mut cells, width, rows, mode, inverted, opacity, antialias);
           self.state.put_cells(cells);
-          self.surface_rows.push(active_rows.expect("checked above"));
+          self.surface_rows.extend(active_rows);
           return;
         }
       }

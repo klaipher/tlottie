@@ -83,6 +83,8 @@ pub(crate) struct Canvas<'a> {
   pub(crate) w: usize,
   pub(crate) h: usize,
   pub(crate) antialias: bool,
+  /// `None`, like `cells`, on a canvas that only replays retained coverage; a
+  /// fresh fill on such a canvas draws nothing.
   pub(crate) raster: Option<Rasterizer>,
   /// Mode-S sparse cell engine, selected per paint when the contours'
   /// bbox extent exceeds the threshold in `RasterMetrics::sparse`.
@@ -158,7 +160,6 @@ impl Canvas<'_> {
     self.fill_translated::<TRACK_ROWS>(cache, key, contours, crate::renderer::frame::Point::default(), rule, color, opacity);
   }
 
-  #[allow(clippy::expect_used, reason = "set by the code just above")]
   pub(crate) fn fill_translated<const TRACK_ROWS: bool>(
     &mut self,
     cache: &mut CovCache,
@@ -246,7 +247,7 @@ impl Canvas<'_> {
     let dirty_rows = &mut self.dirty_rows;
     if self.raster_mode.unwrap_or_else(|| mode_s_wins(contours, w * self.h)) {
       // Mode S: sparse cells — no w×h plane, cost ∝ edge crossings.
-      let cells = self.cells.as_mut().expect("fresh fill requires cell rasterizer");
+      let Some(cells) = self.cells.as_mut() else { return };
       cells.reset();
       cells.fill_contours_translated(contours, translation.x, translation.y);
       let capture = cache.capture_enabled();
@@ -301,7 +302,7 @@ impl Canvas<'_> {
       cache.insert(key, entry);
       return;
     }
-    let raster = self.raster.as_mut().expect("fresh fill requires dense rasterizer");
+    let Some(raster) = self.raster.as_mut() else { return };
     raster.reset();
     raster.fill_contours_translated(contours, translation.x, translation.y);
     let (row_cap, data_cap) = if cache.capture_enabled() { raster.capture_capacities() } else { (0, 0) };
