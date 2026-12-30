@@ -76,8 +76,10 @@ fn account(delta: isize) {
 /// instead of OOM-ing the test binary.
 struct Accounting;
 
+// SAFETY: every call goes to the system allocator as it came; only a counter is touched besides.
 unsafe impl GlobalAlloc for Accounting {
   unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+    // SAFETY: the caller's layout, passed on.
     let ptr = unsafe { System.alloc(layout) };
     if !ptr.is_null() {
       account(layout.size() as isize);
@@ -85,10 +87,12 @@ unsafe impl GlobalAlloc for Accounting {
     ptr
   }
   unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+    // SAFETY: allocated here, by the system allocator, with this layout.
     unsafe { System.dealloc(ptr, layout) };
     account(-(layout.size() as isize));
   }
   unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+    // SAFETY: the caller's arguments, under GlobalAlloc's own contract.
     let new_ptr = unsafe { System.realloc(ptr, layout, new_size) };
     if !new_ptr.is_null() {
       account(new_size as isize - layout.size() as isize);

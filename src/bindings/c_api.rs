@@ -325,7 +325,6 @@ mod tests {
 
   /// Every entry point as C calls it, with what C can get wrong (Miri runs this).
   #[test]
-  #[allow(clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block)]
   fn the_c_interface() {
     let json = SQUARE.as_bytes();
     let prefix = b"a";
@@ -339,36 +338,56 @@ mod tests {
       target_color: 0xff00_00ff,
     };
     let null = core::ptr::null_mut::<TLottieInstance>();
-    unsafe {
-      assert!(tlottie_new(core::ptr::null(), 0).is_null());
-      assert!(tlottie_new(json.as_ptr(), 0).is_null());
-      assert!(tlottie_new(json.as_ptr(), usize::MAX).is_null());
-      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 1, core::ptr::null(), 0, 0).is_null());
-      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, &layer, usize::MAX, core::ptr::null(), 0, 0).is_null());
-      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 0, &color, usize::MAX, 0).is_null());
-      let odd = (&raw const color).cast::<u8>().wrapping_add(1).cast::<TLottieColorReplacement>();
-      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 0, odd, 1, 0).is_null());
+    // SAFETY: NULL, or live values of this test with their lengths (or lengths and alignments the call must refuse before reading); handles are live or NULL.
+    assert!(unsafe { tlottie_new(core::ptr::null(), 0) }.is_null());
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_new(json.as_ptr(), 0) }.is_null());
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_new(json.as_ptr(), usize::MAX) }.is_null());
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 1, core::ptr::null(), 0, 0) }.is_null());
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_new_with_options(json.as_ptr(), json.len(), 0, &layer, usize::MAX, core::ptr::null(), 0, 0) }.is_null());
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 0, &color, usize::MAX, 0) }.is_null());
+    let odd = (&raw const color).cast::<u8>().wrapping_add(1).cast::<TLottieColorReplacement>();
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 0, odd, 1, 0) }.is_null());
 
-      let anim = tlottie_new_with_options(json.as_ptr(), json.len(), 0, &layer, 1, &color, 1, 0);
-      assert!(!anim.is_null());
-      assert_eq!((tlottie_width(anim), tlottie_height(anim), tlottie_frame_count(anim)), (8, 8, 1));
-      assert_eq!((tlottie_width(null), tlottie_height(null), tlottie_frame_count(null)), (0, 0, 0));
-      assert!(tlottie_frame_rate(anim) > 0.0 && tlottie_frame_rate(null) == 0.0);
+    // SAFETY: as above.
+    let anim = unsafe { tlottie_new_with_options(json.as_ptr(), json.len(), 0, &layer, 1, &color, 1, 0) };
+    assert!(!anim.is_null());
+    // SAFETY: as above.
+    assert_eq!((unsafe { tlottie_width(anim) }, unsafe { tlottie_height(anim) }, unsafe { tlottie_frame_count(anim) }), (8, 8, 1));
+    // SAFETY: as above.
+    assert_eq!((unsafe { tlottie_width(null) }, unsafe { tlottie_height(null) }, unsafe { tlottie_frame_count(null) }), (0, 0, 0));
+    // SAFETY: as above.
+    assert!(unsafe { tlottie_frame_rate(anim) } > 0.0 && unsafe { tlottie_frame_rate(null) } == 0.0);
 
-      let mut pixels = [0u32; 64];
-      let mut alpha = [0u8; 64];
-      assert_eq!(tlottie_render(anim, 0.0, 8, 8, pixels.as_mut_ptr(), 64, 1), 0);
-      assert!(pixels.iter().any(|&p| p != 0));
-      assert_eq!(tlottie_render_alpha8(anim, 0.0, 8, 8, alpha.as_mut_ptr(), 64, 1), 0);
-      assert!(alpha.iter().any(|&a| a != 0));
-      assert_eq!(tlottie_render(null, 0.0, 8, 8, pixels.as_mut_ptr(), 64, 1), -1);
-      assert_eq!(tlottie_render(anim, 0.0, 8, 8, core::ptr::null_mut(), 64, 1), -1);
-      assert_eq!(tlottie_render(anim, 0.0, 8, 8, pixels.as_mut_ptr(), 63, 1), -2);
-      assert_eq!(tlottie_render(anim, 0.0, u32::MAX, u32::MAX, pixels.as_mut_ptr(), usize::MAX, 1), -2);
-      assert_eq!(tlottie_render_alpha8(anim, 0.0, 8, 8, alpha.as_mut_ptr(), 63, 1), -2);
-      assert_eq!(tlottie_render_alpha8(anim, 0.0, u32::MAX, u32::MAX, alpha.as_mut_ptr(), usize::MAX, 1), -2);
-      tlottie_drop(anim);
-      tlottie_drop(null);
-    }
+    let mut pixels = [0u32; 64];
+    let mut alpha = [0u8; 64];
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render(anim, 0.0, 8, 8, pixels.as_mut_ptr(), 64, 1) }, 0);
+    assert!(pixels.iter().any(|&p| p != 0));
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render_alpha8(anim, 0.0, 8, 8, alpha.as_mut_ptr(), 64, 1) }, 0);
+    assert!(alpha.iter().any(|&a| a != 0));
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render(null, 0.0, 8, 8, pixels.as_mut_ptr(), 64, 1) }, -1);
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render(anim, 0.0, 8, 8, core::ptr::null_mut(), 64, 1) }, -1);
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render(anim, 0.0, 8, 8, pixels.as_mut_ptr(), 63, 1) }, -2);
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render(anim, 0.0, u32::MAX, u32::MAX, pixels.as_mut_ptr(), usize::MAX, 1) }, -2);
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render_alpha8(anim, 0.0, 8, 8, alpha.as_mut_ptr(), 63, 1) }, -2);
+    // SAFETY: as above.
+    assert_eq!(unsafe { tlottie_render_alpha8(anim, 0.0, u32::MAX, u32::MAX, alpha.as_mut_ptr(), usize::MAX, 1) }, -2);
+    // SAFETY: as above.
+    unsafe { tlottie_drop(anim) };
+    // SAFETY: as above.
+    unsafe { tlottie_drop(null) };
+    
   }
 }
