@@ -391,7 +391,7 @@ impl Canvas<'_> {
       // Mode S: spans feed the same gradient_row math through a
       // synthesized uniform cov row.
       drop(src_entry);
-      let Some(cells) = self.cells.as_mut() else { return };
+      let Some(cells) = self.cells.as_mut() else { return canvas::no_rasterizer() };
       cells.reset();
       cells.fill_contours_translated(contours, translation.x, translation.y);
       let capture = cache.capture_enabled();
@@ -438,7 +438,7 @@ impl Canvas<'_> {
       cache.insert(key, entry);
       return;
     }
-    let Some(raster) = self.raster.as_mut() else { return };
+    let Some(raster) = self.raster.as_mut() else { return canvas::no_rasterizer() };
     raster.reset();
     raster.fill_contours_translated(contours, translation.x, translation.y);
     let (row_cap, data_cap) = if cache.capture_enabled() { raster.capture_capacities() } else { (0, 0) };
@@ -629,7 +629,7 @@ impl Canvas<'_> {
     let capture = capture_enabled;
     if self.raster_mode.unwrap_or_else(|| mode_s_wins(contours, w * self.h)) {
       // Mode S: spans feed the same source math through a synthesized row.
-      let Some(cells) = self.cells.as_mut() else { return };
+      let Some(cells) = self.cells.as_mut() else { return canvas::no_rasterizer() };
       cells.reset();
       cells.fill_contours_translated(contours, translation.x, translation.y);
       let mut spans: Vec<u64> = core::mem::take(&mut self.span_buf);
@@ -678,7 +678,7 @@ impl Canvas<'_> {
       }
       return;
     }
-    let Some(raster) = self.raster.as_mut() else { return };
+    let Some(raster) = self.raster.as_mut() else { return canvas::no_rasterizer() };
     raster.reset();
     raster.fill_contours_translated(contours, translation.x, translation.y);
     let (row_cap, data_cap) = if capture { raster.capture_capacities() } else { (0, 0) };

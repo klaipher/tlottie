@@ -152,6 +152,12 @@ impl<'a> Canvas<'a> {
   }
 }
 
+/// The way out of a fresh fill on a canvas without rasterizers. Marked cold: as a plain `return` the compiler
+/// laid the fill out for it and rendering took 2% more instructions.
+#[cold]
+#[inline(never)]
+pub(crate) fn no_rasterizer() {}
+
 impl Canvas<'_> {
   /// Rasterizes `contours` and blends `color` (straight alpha, 0..=1
   /// components) with `opacity`, premultiplied source-over.
@@ -247,7 +253,7 @@ impl Canvas<'_> {
     let dirty_rows = &mut self.dirty_rows;
     if self.raster_mode.unwrap_or_else(|| mode_s_wins(contours, w * self.h)) {
       // Mode S: sparse cells — no w×h plane, cost ∝ edge crossings.
-      let Some(cells) = self.cells.as_mut() else { return };
+      let Some(cells) = self.cells.as_mut() else { return no_rasterizer() };
       cells.reset();
       cells.fill_contours_translated(contours, translation.x, translation.y);
       let capture = cache.capture_enabled();
@@ -302,7 +308,7 @@ impl Canvas<'_> {
       cache.insert(key, entry);
       return;
     }
-    let Some(raster) = self.raster.as_mut() else { return };
+    let Some(raster) = self.raster.as_mut() else { return no_rasterizer() };
     raster.reset();
     raster.fill_contours_translated(contours, translation.x, translation.y);
     let (row_cap, data_cap) = if cache.capture_enabled() { raster.capture_capacities() } else { (0, 0) };

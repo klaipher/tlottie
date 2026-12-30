@@ -313,7 +313,9 @@ impl CPURenderer {
           let antialias = self.antialias;
           modulate_single_mask_spans(self.active(), &mut cells, width, rows, mode, inverted, opacity, antialias);
           self.state.put_cells(cells);
-          self.surface_rows.extend(active_rows);
+          if let Some(rows) = active_rows {
+            self.surface_rows.push(rows);
+          }
           return;
         }
       }
