@@ -37,8 +37,11 @@ impl Surface {
       #[cfg(all(target_pointer_width = "64", any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android", target_os = "freebsd")))]
       Storage::Mapped { ptr, len: old_len, capacity } if *capacity >= len => {
         if len > *old_len {
-          // SAFETY: old_len..len lies inside this exclusively owned mapping.
-          unsafe { core::slice::from_raw_parts_mut(ptr.as_ptr().add(*old_len), len - *old_len) }.fill(0);
+          // SAFETY: the mapping holds `capacity >= len` u32s, exclusively borrowed here.
+          let all = unsafe { core::slice::from_raw_parts_mut(ptr.as_ptr(), len) };
+          if let Some(tail) = all.get_mut(*old_len..) {
+            tail.fill(0);
+          }
         }
         *old_len = len;
         return;
@@ -132,7 +135,7 @@ impl Drop for Storage {
   }
 }
 
-// The mapping is exclusively owned and has no thread-affine state.
+// SAFETY: the mapping is exclusively owned and has no thread-affine state.
 unsafe impl Send for Surface {}
 
 #[cfg(test)]

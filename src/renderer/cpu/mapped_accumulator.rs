@@ -105,7 +105,7 @@ impl Drop for Storage {
   }
 }
 
-// The mapping is exclusively owned and has no thread-affine state.
+// SAFETY: the mapping is exclusively owned and has no thread-affine state.
 unsafe impl Send for Accumulator {}
 
 #[cfg(test)]

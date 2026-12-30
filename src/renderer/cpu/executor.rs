@@ -236,6 +236,7 @@ impl RenderScratch {
     b
   }
 
+  #[allow(clippy::indexing_slicing, reason = "ranges and positions are clamped to the lengths above")]
   pub(crate) fn put_surface_u32(&mut self, mut b: Surface, width: usize, rows: &[RowBounds]) {
     if width != 0 {
       let height = b.len() / width;

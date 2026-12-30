@@ -164,6 +164,7 @@ impl ShapeWalker<'_> {
     true
   }
 
+  #[allow(clippy::indexing_slicing, reason = "ranges and positions are clamped to the lengths above")]
   pub(crate) fn materialize(&mut self, pj: &PendingJob, arena: &[(Contour, bool)], retained: &impl Fn(u128) -> bool) -> Result<DrawJob> {
     let slice = arena.get(pj.start..pj.end.min(arena.len())).unwrap_or(&[]);
     let slice_points = slice.iter().fold(0usize, |n, (c, _)| n.saturating_add(c.points.len()));

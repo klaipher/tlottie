@@ -1862,6 +1862,7 @@ fn replace_source_color(color: &mut Color, replacements: &crate::compat::HashMap
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "positions found in, or sized to, the slice they index")]
 fn replace_gradient_colors(stops: &mut FloatList, color_count: usize, replacements: &crate::compat::HashMap<u32, u32>) {
   for stop in stops.0.chunks_exact_mut(4).take(color_count) {
     let mut color = Color {
@@ -2087,6 +2088,7 @@ fn layer_list_expansion<'a>(
   Ok(total)
 }
 
+#[allow(clippy::indexing_slicing, reason = "positions found in, or sized to, the slice they index")]
 fn asset_expansion<'a>(
   asset_index: usize,
   assets: &'a [Asset],
@@ -2160,6 +2162,7 @@ impl<'a> ParentLookup<'a> {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "positions found in, or sized to, the slice they index")]
 fn parent_chain_depth(
   slot: usize,
   layers: &[Layer],

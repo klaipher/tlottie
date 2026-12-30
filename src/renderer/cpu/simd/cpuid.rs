@@ -40,6 +40,7 @@ const XCR0_ZMM: u64 = 0b1110_0110;
 #[inline]
 #[target_feature(enable = "xsave")]
 unsafe fn xcr0() -> u64 {
+  // SAFETY: the caller's: OSXSAVE is set; register 0 always exists then.
   unsafe { _xgetbv(0) }
 }
 

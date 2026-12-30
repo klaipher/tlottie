@@ -158,6 +158,7 @@ impl Canvas<'_> {
     self.fill_translated::<TRACK_ROWS>(cache, key, contours, crate::renderer::frame::Point::default(), rule, color, opacity);
   }
 
+  #[allow(clippy::expect_used, reason = "set by the code just above")]
   pub(crate) fn fill_translated<const TRACK_ROWS: bool>(
     &mut self,
     cache: &mut CovCache,

@@ -16,6 +16,8 @@
 // opt-in no_std feature set. Production no_std artifacts stay genuinely so.
 #![cfg_attr(all(not(feature = "std"), not(test)), no_std)]
 #![deny(unsafe_code)]
+// What is unsafe says why, one operation at a time.
+#![cfg_attr(not(test), deny(clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block))]
 #![deny(missing_docs)]
 
 // Available in std builds too, so the rest of the crate can name `alloc`

@@ -227,6 +227,7 @@ impl Canvas<'_> {
     self.fill_gradient_translated_with_metadata::<TRACK_ROWS>(cache, key, src_key, contours, translation, rule, lut, map, lut_opaque);
   }
 
+  #[allow(clippy::expect_used, reason = "set by the code just above")]
   #[allow(clippy::too_many_arguments)]
   pub(crate) fn fill_gradient_translated_with_metadata<const TRACK_ROWS: bool>(
     &mut self,
@@ -484,6 +485,7 @@ impl Canvas<'_> {
     }
   }
 
+  #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "ranges and positions are clamped to the lengths above")]
   pub(crate) fn fill_gradient_translated_alpha<const TRACK_ROWS: bool>(
     &mut self,
     cache: &mut CovCache,

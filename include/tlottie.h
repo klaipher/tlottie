@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 
+/* One instance is for one thread at a time: rendering changes it. Different instances are independent. */
 typedef struct TLottieInstance TLottieInstance;
 
 enum TlottieFitzModifier {

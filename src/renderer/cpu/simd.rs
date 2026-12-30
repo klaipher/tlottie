@@ -1116,6 +1116,7 @@ fn alpha_over(dst: u8, source: u32) -> u8 {
   (source + ((u32::from(dst) * (256 - source)) >> 8)).min(255) as u8
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn alpha_blend_solid(dst: &mut [u8], coverage: &[u8], alpha: u8) {
   if alpha == 0 {
     return;
@@ -1125,6 +1126,7 @@ pub(crate) fn alpha_blend_solid(dst: &mut [u8], coverage: &[u8], alpha: u8) {
   if n >= SIMD_MIN_SPAN {
     let full = n - n % 16;
     let (head, tail) = dst[..n].split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_blend_solid_neon(head, &coverage[..full], alpha)
@@ -1186,12 +1188,14 @@ fn alpha_blend_solid_scalar(dst: &mut [u8], coverage: &[u8], alpha: u8) {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn alpha_blend_product(dst: &mut [u8], lhs: &[u8], rhs: &[u8]) {
   let n = dst.len().min(lhs.len()).min(rhs.len());
   #[cfg(target_arch = "aarch64")]
   if n >= SIMD_MIN_SPAN {
     let full = n - n % 16;
     let (head, tail) = dst[..n].split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_blend_product_neon(head, &lhs[..full], &rhs[..full])
@@ -1266,6 +1270,7 @@ pub(crate) fn alpha_blend_uniform(dst: &mut [u8], coverage: u8, alpha: u8) {
   if dst.len() >= SIMD_MIN_SPAN {
     let full = dst.len() - dst.len() % 16;
     let (head, tail) = dst.split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_blend_uniform_neon(head, source as u8)
@@ -1326,6 +1331,7 @@ fn alpha_blend_uniform_scalar(dst: &mut [u8], source: u32) {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn alpha_composite_over(dst: &mut [u8], src: &[u8], opacity: u8) {
   if opacity == 0 {
     return;
@@ -1335,6 +1341,7 @@ pub(crate) fn alpha_composite_over(dst: &mut [u8], src: &[u8], opacity: u8) {
   if n >= SIMD_MIN_SPAN {
     let full = n - n % 16;
     let (head, tail) = dst[..n].split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_composite_over_neon(head, &src[..full], opacity)
@@ -1396,12 +1403,14 @@ fn alpha_composite_over_scalar(dst: &mut [u8], src: &[u8], opacity: u8) {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn alpha_multiply(dst: &mut [u8], factors: &[u8]) {
   let n = dst.len().min(factors.len());
   #[cfg(target_arch = "aarch64")]
   if n >= SIMD_MIN_SPAN {
     let full = n - n % 16;
     let (head, tail) = dst[..n].split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_multiply_neon(head, &factors[..full])
@@ -1462,12 +1471,14 @@ fn alpha_multiply_scalar(dst: &mut [u8], factors: &[u8]) {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn alpha_matte(dst: &mut [u8], src: &[u8], opacity: u8, inverted: bool) {
   let n = dst.len().min(src.len());
   #[cfg(target_arch = "aarch64")]
   if n >= SIMD_MIN_SPAN {
     let full = n - n % 16;
     let (head, tail) = dst[..n].split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_matte_neon(head, &src[..full], opacity, inverted)
@@ -1530,12 +1541,14 @@ fn alpha_matte_scalar(dst: &mut [u8], src: &[u8], opacity: u8, inverted: bool) {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 pub(crate) fn alpha_mask_combine(dst: &mut [u8], src: &[u8], mode: u8, inverted: bool, opacity: u8) {
   let n = dst.len().min(src.len());
   #[cfg(target_arch = "aarch64")]
   if n >= SIMD_MIN_SPAN {
     let full = n - n % 16;
     let (head, tail) = dst[..n].split_at_mut(full);
+    // SAFETY: NEON is mandatory on aarch64; the kernel takes slices and reads and writes whole blocks of them.
     #[allow(unsafe_code)]
     unsafe {
       neon::alpha_mask_combine_neon(head, &src[..full], mode, inverted, opacity)
@@ -1604,6 +1617,7 @@ fn alpha_mask_combine_scalar(dst: &mut [u8], src: &[u8], mode: u8, inverted: boo
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "every range is cut at the shortest length, or at a multiple below it")]
 /// Alpha matting of a `u32` RGBA surface: every channel of `dst` is scaled by
 /// `(alpha * opacity + 127) / 255` (or its inverse when `inverted`), where
 /// `alpha` is the source pixel's alpha. Matches `executor::apply_matte` kinds

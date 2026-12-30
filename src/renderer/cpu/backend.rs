@@ -293,6 +293,7 @@ impl CPURenderer {
     }
   }
 
+  #[allow(clippy::expect_used, reason = "set by the code just above")]
   fn apply_mask(&mut self, geometry: crate::renderer::frame::Geometry<'_>, mode: u8, inverted: bool, opacity: u8, first: bool, last: bool) {
     self.solid_repeat = Default::default();
     let len = self.width.saturating_mul(self.height);
@@ -653,6 +654,7 @@ impl FrameRenderer for CPURenderer {
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "ranges and positions are clamped to the lengths above")]
 fn composite_over_rows(destination: &mut [u32], source: &[u32], width: usize, rows: &[RowBounds], bounds: DirtyBox, opacity: u8) {
   if bounds.is_empty() || width == 0 {
     return;

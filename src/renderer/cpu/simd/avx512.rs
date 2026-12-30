@@ -235,6 +235,7 @@ pub(super) fn apply_matte_alpha_avx512(dst: &mut [u32], src: &[u32], source_opac
   }
 }
 
+#[allow(clippy::indexing_slicing, reason = "constant ranges inside exact chunks")]
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn fill_span_solid_avx512(dst: &mut [u32], cov: &[u8], sr: u32, sg: u32, sb: u32, sa: u32) {
   // Source pattern per pixel is [R,G,B,255]: the 255 alpha lane makes
@@ -356,11 +357,12 @@ fn lut_gather(lut: &[u32], idx: __m512i) -> __m512i {
   let max_idx = _mm512_set1_epi32((lut.len() - 1).min(i32::MAX as usize) as i32);
   let clamped = _mm512_min_epi32(idx, max_idx);
   let guard = _mm512_cmpge_epi32_mask(clamped, _mm512_setzero_si512());
+  let zero = _mm512_setzero_si512();
   // SAFETY: `lut` is non-empty, `guard` clears every negative/sentinel lane,
   // and `clamped <= lut.len() - 1`, so all unmasked lanes are in bounds.
   #[allow(unsafe_code)]
   unsafe {
-    _mm512_mask_i32gather_epi32::<4>(_mm512_setzero_si512(), guard, clamped, lut.as_ptr().cast())
+    _mm512_mask_i32gather_epi32::<4>(zero, guard, clamped, lut.as_ptr().cast())
   }
 }
 
@@ -526,6 +528,7 @@ pub(super) fn fill_span_opaque_avx512(dst: &mut [u32], cov: &[u8], color: u32) {
     // the final chunk and demanding all 64 be 255.
     let all255 = u128::from_le_bytes(cpx.try_into().unwrap_or([0; 16])) == u128::MAX;
     if all255 {
+      // SAFETY: `dpx` is a whole chunk, 64 writable bytes; the store needs no alignment.
       #[allow(unsafe_code)]
       unsafe {
         _mm512_storeu_si512(dpx.as_mut_ptr().cast(), colorv)
