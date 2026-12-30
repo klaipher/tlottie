@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 2026-12-30: unsafe code, no change in output. The NEON loads and stores go through array-typed helpers (c287b1a: 38
+  blocks to 7, same instruction count, 292 bytes less code). Every unsafe block says why it holds, under denied lints,
+  and the crate's denied indexing and expect lints pass again on arm64 and x86-64 (9038995). The no_std build declares
+  the C functions without preconditions safe (45322d2).
+
 - Keep the two mapping thresholds under the same platform checks as their callers (26b0f65).
   Verified all three watchOS targets with the CPU, no-std and C API features and warnings as errors.
 
