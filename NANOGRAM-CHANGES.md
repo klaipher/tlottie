@@ -3,6 +3,8 @@
 The nanogram branch starts at dkaraush/tlottie 59164037c284f877c75b9b791d2cdd098b4352a9
 (version 1.0.7). All clients consume the same source.
 
+- `include/tlottie.h` carries clang nullability and bounds annotations (empty
+  for other compilers), which Swift importers use. ABI unchanged.
 - Retain frame-walker dimensions for backends that can render without a full
   RGBA surface. Apply the base render-byte budget to the CPU color plane and
   to Alpha8 only when it requires a color fallback.

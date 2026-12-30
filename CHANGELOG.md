@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `include/tlottie.h` says which pointers may be NULL, which length bounds each
+  buffer and that no buffer is kept after the call (nullability, `__sized_by`,
+  `__counted_by`, `__noescape`), for Swift and clang. The ABI is unchanged and
+  other compilers see the plain header.
 - Keep the two mapping thresholds under the same platform checks as their callers (26b0f65).
   Verified all three watchOS targets with the CPU, no-std and C API features and warnings as errors.
 
