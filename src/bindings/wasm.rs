@@ -69,6 +69,7 @@ pub unsafe extern "C" fn tlottie_free(ptr: *mut u8, len: usize) {
 /// filled).
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_new(json_ptr: *const u8, json_len: usize) -> *mut Instance {
+  // SAFETY: the caller's promise, passed on unchanged (this function's `# Safety`).
   unsafe { tlottie_new_with_options(json_ptr, json_len, 0, core::ptr::null(), 0) }
 }
 
@@ -252,12 +253,14 @@ pub unsafe extern "C" fn tlottie_render_with_options(inst: *mut Instance, frame:
 /// instance. The returned pointer remains valid until the next render call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32) -> *const u8 {
+  // SAFETY: the caller's promise, passed on unchanged (this function's `# Safety`).
   unsafe { tlottie_render_alpha8_with_options(inst, frame, width, height, antialias, RenderOptions::default().curve_tolerance) }
 }
 
 /// Like [`tlottie_render_alpha8`], with an explicit curve tolerance.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_with_options(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, curve_tolerance: f32) -> *const u8 {
+  // SAFETY: NULL or an instance of tlottie_new not yet dropped; JS is single-threaded, so no other borrow.
   let Some(inst) = (unsafe { inst.as_mut() }) else {
     return core::ptr::null();
   };
@@ -272,12 +275,14 @@ pub unsafe extern "C" fn tlottie_render_alpha8_with_options(inst: *mut Instance,
 /// `width * height * 4` bytes and is overwritten by the next render call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_color(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, color: u32) -> *const u8 {
+  // SAFETY: the caller's promise, passed on unchanged (this function's `# Safety`).
   unsafe { tlottie_render_alpha8_color_with_options(inst, frame, width, height, antialias, color, RenderOptions::default().curve_tolerance) }
 }
 
 /// Like [`tlottie_render_alpha8_color`], with an explicit curve tolerance.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_color_with_options(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, color: u32, curve_tolerance: f32) -> *const u8 {
+  // SAFETY: NULL or an instance of tlottie_new not yet dropped; JS is single-threaded, so no other borrow.
   let Some(inst) = (unsafe { inst.as_mut() }) else {
     return core::ptr::null();
   };
