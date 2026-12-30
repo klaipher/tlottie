@@ -27,31 +27,34 @@ mod libm_shim {
   // Every symbol below is part of the C runtime already linked by any host
   // capable of running this crate; declaring them keeps the no_std build
   // dependency-free rather than pulling in a Rust libm reimplementation.
+  // The extern block itself needs this; no block in the module is unsafe.
   #![allow(unsafe_code)]
 
-  extern "C" {
-    fn sqrtf(x: f32) -> f32;
-    fn floorf(x: f32) -> f32;
-    fn ceilf(x: f32) -> f32;
-    fn roundf(x: f32) -> f32;
-    fn truncf(x: f32) -> f32;
-    fn sinf(x: f32) -> f32;
-    fn cosf(x: f32) -> f32;
-    fn tanf(x: f32) -> f32;
-    fn atan2f(y: f32, x: f32) -> f32;
-    fn powf(x: f32, y: f32) -> f32;
-    fn fmodf(x: f32, y: f32) -> f32;
-    fn sqrt(x: f64) -> f64;
-    fn floor(x: f64) -> f64;
-    fn ceil(x: f64) -> f64;
-    fn round(x: f64) -> f64;
-    fn trunc(x: f64) -> f64;
-    fn sin(x: f64) -> f64;
-    fn cos(x: f64) -> f64;
-    fn tan(x: f64) -> f64;
-    fn atan2(y: f64, x: f64) -> f64;
-    fn pow(x: f64, y: f64) -> f64;
-    fn fmod(x: f64, y: f64) -> f64;
+  // SAFETY: these are the C math library's signatures. Each takes values and
+  // returns a value, with no precondition, so calling them is safe.
+  unsafe extern "C" {
+    safe fn sqrtf(x: f32) -> f32;
+    safe fn floorf(x: f32) -> f32;
+    safe fn ceilf(x: f32) -> f32;
+    safe fn roundf(x: f32) -> f32;
+    safe fn truncf(x: f32) -> f32;
+    safe fn sinf(x: f32) -> f32;
+    safe fn cosf(x: f32) -> f32;
+    safe fn tanf(x: f32) -> f32;
+    safe fn atan2f(y: f32, x: f32) -> f32;
+    safe fn powf(x: f32, y: f32) -> f32;
+    safe fn fmodf(x: f32, y: f32) -> f32;
+    safe fn sqrt(x: f64) -> f64;
+    safe fn floor(x: f64) -> f64;
+    safe fn ceil(x: f64) -> f64;
+    safe fn round(x: f64) -> f64;
+    safe fn trunc(x: f64) -> f64;
+    safe fn sin(x: f64) -> f64;
+    safe fn cos(x: f64) -> f64;
+    safe fn tan(x: f64) -> f64;
+    safe fn atan2(y: f64, x: f64) -> f64;
+    safe fn pow(x: f64, y: f64) -> f64;
+    safe fn fmod(x: f64, y: f64) -> f64;
   }
 
   /// Rounding and transcendental float operations for `no_std` builds.
@@ -91,7 +94,7 @@ mod libm_shim {
   impl FloatExt for f32 {
     #[inline]
     fn sqrt(self) -> Self {
-      unsafe { sqrtf(self) }
+      sqrtf(self)
     }
 
     // Sign-bit mask rather than a libm call: exact, branchless, and correct
@@ -103,22 +106,22 @@ mod libm_shim {
 
     #[inline]
     fn floor(self) -> Self {
-      unsafe { floorf(self) }
+      floorf(self)
     }
 
     #[inline]
     fn ceil(self) -> Self {
-      unsafe { ceilf(self) }
+      ceilf(self)
     }
 
     #[inline]
     fn round(self) -> Self {
-      unsafe { roundf(self) }
+      roundf(self)
     }
 
     #[inline]
     fn trunc(self) -> Self {
-      unsafe { truncf(self) }
+      truncf(self)
     }
 
     // core's definition exactly: self - trunc(self).
@@ -129,17 +132,17 @@ mod libm_shim {
 
     #[inline]
     fn sin(self) -> Self {
-      unsafe { sinf(self) }
+      sinf(self)
     }
 
     #[inline]
     fn cos(self) -> Self {
-      unsafe { cosf(self) }
+      cosf(self)
     }
 
     #[inline]
     fn tan(self) -> Self {
-      unsafe { tanf(self) }
+      tanf(self)
     }
 
     #[inline]
@@ -149,18 +152,18 @@ mod libm_shim {
 
     #[inline]
     fn atan2(self, other: Self) -> Self {
-      unsafe { atan2f(self, other) }
+      atan2f(self, other)
     }
 
     #[inline]
     fn powf(self, n: Self) -> Self {
-      unsafe { powf(self, n) }
+      powf(self, n)
     }
 
     // Mirrors core's definition; `%` on floats lowers to fmodf either way.
     #[inline]
     fn rem_euclid(self, rhs: Self) -> Self {
-      let r = unsafe { fmodf(self, rhs) };
+      let r = fmodf(self, rhs);
       if r < 0.0 {
         r + FloatExt::abs(rhs)
       } else {
@@ -172,7 +175,7 @@ mod libm_shim {
   impl FloatExt for f64 {
     #[inline]
     fn sqrt(self) -> Self {
-      unsafe { sqrt(self) }
+      sqrt(self)
     }
 
     #[inline]
@@ -182,22 +185,22 @@ mod libm_shim {
 
     #[inline]
     fn floor(self) -> Self {
-      unsafe { floor(self) }
+      floor(self)
     }
 
     #[inline]
     fn ceil(self) -> Self {
-      unsafe { ceil(self) }
+      ceil(self)
     }
 
     #[inline]
     fn round(self) -> Self {
-      unsafe { round(self) }
+      round(self)
     }
 
     #[inline]
     fn trunc(self) -> Self {
-      unsafe { trunc(self) }
+      trunc(self)
     }
 
     #[inline]
@@ -207,17 +210,17 @@ mod libm_shim {
 
     #[inline]
     fn sin(self) -> Self {
-      unsafe { sin(self) }
+      sin(self)
     }
 
     #[inline]
     fn cos(self) -> Self {
-      unsafe { cos(self) }
+      cos(self)
     }
 
     #[inline]
     fn tan(self) -> Self {
-      unsafe { tan(self) }
+      tan(self)
     }
 
     #[inline]
@@ -227,17 +230,17 @@ mod libm_shim {
 
     #[inline]
     fn atan2(self, other: Self) -> Self {
-      unsafe { atan2(self, other) }
+      atan2(self, other)
     }
 
     #[inline]
     fn powf(self, n: Self) -> Self {
-      unsafe { pow(self, n) }
+      pow(self, n)
     }
 
     #[inline]
     fn rem_euclid(self, rhs: Self) -> Self {
-      let r = unsafe { fmod(self, rhs) };
+      let r = fmod(self, rhs);
       if r < 0.0 {
         r + FloatExt::abs(rhs)
       } else {
