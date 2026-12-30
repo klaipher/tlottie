@@ -5,6 +5,8 @@
 //! v0 keeps a full w×h f32 accumulation buffer. The cell/RLE engine with
 //! small-mask output replaces this in the rasterizer phase.
 
+#![forbid(unsafe_code)]
+
 #[cfg(not(feature = "std"))]
 use crate::compat::FloatExt as _;
 use crate::geometry::Contour;
@@ -12,9 +14,7 @@ use crate::model::FillRule;
 use alloc::vec;
 use alloc::vec::Vec;
 
-#[path = "mapped_accumulator.rs"]
-mod mapped_accumulator;
-use mapped_accumulator::Accumulator;
+use super::mapped_accumulator::Accumulator;
 
 pub(crate) struct Rasterizer {
   w: usize,

@@ -4,6 +4,7 @@ mod alpha_backend;
 mod backend;
 pub(crate) mod cells;
 pub(crate) mod executor;
+mod mapped_accumulator;
 mod mapped_surface;
 pub(crate) mod raster;
 mod renderer;

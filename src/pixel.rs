@@ -1,6 +1,8 @@
 //! Pixel-format helpers shared by renderers, browser output, and tools.
 
-#![allow(unsafe_code)]
+// The only unsafe code here is WebAssembly's.
+#![cfg_attr(not(target_arch = "wasm32"), forbid(unsafe_code))]
+#![cfg_attr(target_arch = "wasm32", allow(unsafe_code))]
 
 /// Packs premultiplied channels as `0xAABBGGRR`, which is RGBA byte order
 /// in little-endian memory.
@@ -84,13 +86,13 @@ fn alpha8_to_rgba_slice_wasm(src: &[u8], dst: &mut [u8], color: u32) {
   let full = pixels - pixels % 16;
 
   if let (Some(src16), Some(dst64)) = (src.get(..full), dst.get_mut(..full * 4)) {
-    for (input, output) in src16.chunks_exact(16).zip(dst64.chunks_exact_mut(64)) {
-      // SAFETY: the exact chunks provide 16 readable input bytes and four
-      // disjoint 16-byte output ranges. wasm v128 permits unaligned access.
+    for (input, output) in src16.as_chunks::<16>().0.iter().zip(dst64.as_chunks_mut::<64>().0) {
+      // SAFETY: 16 readable bytes; wasm v128 permits unaligned access.
       let alpha = unsafe { v128_load(input.as_ptr().cast::<v128>()) };
-      for (offset, mask) in [(0, alpha0), (16, alpha1), (32, alpha2), (48, alpha3)] {
+      for (output, mask) in output.as_chunks_mut::<16>().0.iter_mut().zip([alpha0, alpha1, alpha2, alpha3]) {
         let rgba = v128_or(rgb, u8x16_swizzle(alpha, mask));
-        unsafe { v128_store(output.as_mut_ptr().add(offset).cast::<v128>(), rgba) };
+        // SAFETY: 16 writable bytes; wasm v128 permits unaligned access.
+        unsafe { v128_store(output.as_mut_ptr().cast::<v128>(), rgba) };
       }
     }
   }
@@ -108,20 +110,15 @@ fn premultiplied_rgba_to_straight_slice_wasm(src: &[u32], dst: &mut [u8]) {
   let full = pixels - pixels % 4;
 
   if let (Some(src4), Some(dst16)) = (src.get(..full), dst.get_mut(..full * 4)) {
-    for (input, output) in src4.chunks_exact(4).zip(dst16.chunks_exact_mut(16)) {
-      let binary_alpha = if let [p0, p1, p2, p3] = input {
-        [p0, p1, p2, p3].iter().all(|pixel| matches!(**pixel >> 24, 0 | 255))
-      } else {
-        false
-      };
+    for (input, output) in src4.as_chunks::<4>().0.iter().zip(dst16.as_chunks_mut::<16>().0) {
+      let binary_alpha = input.iter().all(|pixel| matches!(pixel >> 24, 0 | 255));
       if binary_alpha {
-        // SAFETY: the exact chunks above provide 16 readable source bytes
-        // and 16 writable destination bytes; wasm v128 permits unaligned
-        // accesses.
+        // SAFETY: 16 readable bytes; wasm v128 permits unaligned access.
         let rgba = unsafe { v128_load(input.as_ptr().cast::<v128>()) };
         // Transparent pixels must become canonical zero even if a hostile
         // input word contains non-zero RGB channels with alpha zero.
         let alpha = u8x16_swizzle(rgba, replicate_alpha);
+        // SAFETY: 16 writable bytes; wasm v128 permits unaligned access.
         unsafe { v128_store(output.as_mut_ptr().cast::<v128>(), v128_and(rgba, alpha)) };
       } else {
         premultiplied_rgba_to_straight_slice_scalar(input, output);

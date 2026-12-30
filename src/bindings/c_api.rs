@@ -3,8 +3,8 @@
 #![allow(unsafe_code)]
 #![deny(clippy::arithmetic_side_effects)] // every number here is a stranger's: checked arithmetic only
 
-use crate::{CPURenderer, ChannelOrder, Composition, FitzModifier, LayerColorReplacement, Limits, ParseOptions, RenderOptions, SourceColorReplacement};
 use super::slice::{slice, slice_mut};
+use crate::{CPURenderer, ChannelOrder, Composition, FitzModifier, LayerColorReplacement, Limits, ParseOptions, RenderOptions, SourceColorReplacement};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -329,8 +329,15 @@ mod tests {
   fn the_c_interface() {
     let json = SQUARE.as_bytes();
     let prefix = b"a";
-    let layer = TLottieLayerColorReplacement { layer_name_prefix: prefix.as_ptr(), layer_name_prefix_len: 1, color: 0xff00_ff00 };
-    let color = TLottieColorReplacement { source_color: 0xffff_0000, target_color: 0xff00_00ff };
+    let layer = TLottieLayerColorReplacement {
+      layer_name_prefix: prefix.as_ptr(),
+      layer_name_prefix_len: 1,
+      color: 0xff00_ff00,
+    };
+    let color = TLottieColorReplacement {
+      source_color: 0xffff_0000,
+      target_color: 0xff00_00ff,
+    };
     let null = core::ptr::null_mut::<TLottieInstance>();
     unsafe {
       assert!(tlottie_new(core::ptr::null(), 0).is_null());
