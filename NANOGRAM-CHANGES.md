@@ -17,6 +17,9 @@ The nanogram branch starts at dkaraush/tlottie 59164037c284f877c75b9b791d2cdd098
   optimized unit suite and the CLI and browser feature boundaries after rebases.
 - Keep mapping thresholds out of heap-only builds such as watchOS. Verify the arm64_32,
   arm64 and simulator watchOS static libraries with warnings as errors.
+- No `expect` on the CPU renderer's own state (2026-12-30): canvas and gradient steps
+  without a rasterizer or color plane draw nothing (`canvas.rs`, `gradient.rs`,
+  `backend.rs`; test `fresh_fill_without_rasterizers_draws_nothing`).
 - Unsafe code (2026-12-30): array-typed NEON load and store helpers, unsafe blocks
   commented under denied lints, unchecked arithmetic denied in the C API. Release
   overflow checks stay off: rendering takes 13.5% more instructions with them on an

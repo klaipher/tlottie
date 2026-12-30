@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30: a gradient or canvas step that finds no rasterizer or color plane draws nothing instead of stopping the
+  process (c0b1a9c). It relied on two separate checks agreeing; no input is known that made them disagree.
 - 2026-12-30: unsafe code, no change in output. The NEON loads and stores go through array-typed helpers (c287b1a: 33
   blocks to 7, same instruction count, 292 bytes less code). Every unsafe block says why it holds, under denied lints,
   and the crate's denied indexing and expect lints pass again on arm64 and x86-64 (9038995). The no_std build declares
