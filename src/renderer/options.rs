@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 /// Per-frame rendering options.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderOptions {

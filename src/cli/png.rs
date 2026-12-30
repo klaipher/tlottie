@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 /// Append one PNG chunk (length + type + data + CRC32).
 fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
   out.extend_from_slice(&(data.len() as u32).to_be_bytes());

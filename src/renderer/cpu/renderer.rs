@@ -1,5 +1,7 @@
 //! Public CPU renderer entry points.
 
+#![forbid(unsafe_code)]
+
 use crate::{Composition, Result};
 use alloc::vec::Vec;
 

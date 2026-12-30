@@ -1,5 +1,7 @@
 //! Gradient lookup tables, coordinate maps, and compositing kernels.
 
+#![forbid(unsafe_code)]
+
 use super::*;
 use alloc::vec::Vec;
 

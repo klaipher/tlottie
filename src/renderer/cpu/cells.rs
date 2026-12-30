@@ -13,6 +13,8 @@
 //! It is not bit-identical to the dense rasterizer because it uses different
 //! summation and 1/256-coordinate snapping. Selection is based on paint size.
 
+#![forbid(unsafe_code)]
+
 use crate::geometry::Contour;
 use crate::model::FillRule;
 use alloc::vec::Vec;

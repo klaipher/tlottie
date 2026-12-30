@@ -1,6 +1,8 @@
 //! Frame rendering: evaluate the model at a frame, flatten geometry,
 //! rasterize, and composite into a premultiplied RGBA8 buffer.
 
+#![forbid(unsafe_code)]
+
 use super::mapped_surface::Surface;
 use crate::cells::CellRaster;
 #[cfg(not(feature = "std"))]

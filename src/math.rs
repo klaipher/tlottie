@@ -1,5 +1,7 @@
 //! Small single-precision geometry and math primitives.
 
+#![forbid(unsafe_code)]
+
 #[cfg(not(feature = "std"))]
 use crate::compat::FloatExt as _;
 

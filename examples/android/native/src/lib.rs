@@ -73,7 +73,7 @@ fn summarize(label: &str, size: u32, antialias: bool, mut samples: Vec<u64>) -> 
     )
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_create(
     env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -98,7 +98,7 @@ pub extern "system" fn Java_com_example_tlottie_NativeBridge_create(
     })) as jlong
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_destroy(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -110,7 +110,7 @@ pub extern "system" fn Java_com_example_tlottie_NativeBridge_destroy(
     }
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_frameCount(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -121,7 +121,7 @@ pub extern "system" fn Java_com_example_tlottie_NativeBridge_frameCount(
         .unwrap_or(0)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_frameRate(
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -132,7 +132,7 @@ pub extern "system" fn Java_com_example_tlottie_NativeBridge_frameRate(
         .unwrap_or(0.0)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_renderCpu(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -182,7 +182,7 @@ fn render_cpu(
         .map_err(|error| format!("copy pixels to Java: {error}"))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_renderRlottie(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -241,7 +241,7 @@ fn render_rlottie(
         .map_err(|error| format!("copy rlottie pixels to Java: {error}"))
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_renderThorvgCpu(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,
@@ -284,7 +284,7 @@ pub extern "system" fn Java_com_example_tlottie_NativeBridge_renderThorvgCpu(
     java_error(&mut env, result)
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_example_tlottie_NativeBridge_benchmarkCpu(
     mut env: JNIEnv<'_>,
     _class: JClass<'_>,

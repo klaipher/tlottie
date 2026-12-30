@@ -86,25 +86,37 @@ fn splat_alpha(half: __m128i) -> __m128i {
 /// Unaligned 16-byte load.
 #[inline]
 #[target_feature(enable = "sse2")]
-fn load(bytes: *const u8) -> __m128i {
-  // SAFETY: every caller passes a pointer to a `chunks_exact` window, so
-  // 16 readable bytes are guaranteed; `loadu` permits unaligned access.
-  #[allow(unsafe_code)]
-  unsafe {
-    _mm_loadu_si128(bytes.cast())
-  }
+#[allow(unsafe_code)]
+fn load(bytes: &[u8; 16]) -> __m128i {
+  // SAFETY: 16 readable bytes; the load permits unaligned access.
+  unsafe { _mm_loadu_si128(bytes.as_ptr().cast()) }
+}
+
+/// `load` of 4 pixels.
+#[inline]
+#[target_feature(enable = "sse2")]
+#[allow(unsafe_code)]
+fn load_px(pixels: &[u32; 4]) -> __m128i {
+  // SAFETY: 16 readable bytes; the load permits unaligned access.
+  unsafe { _mm_loadu_si128(pixels.as_ptr().cast()) }
 }
 
 /// Unaligned 16-byte store.
 #[inline]
 #[target_feature(enable = "sse2")]
-fn store(bytes: *mut u8, value: __m128i) {
-  // SAFETY: every caller passes a pointer to a `chunks_exact_mut` window,
-  // so 16 writable bytes are guaranteed; `storeu` permits unaligned access.
-  #[allow(unsafe_code)]
-  unsafe {
-    _mm_storeu_si128(bytes.cast(), value)
-  }
+#[allow(unsafe_code)]
+fn store(bytes: &mut [u8; 16], value: __m128i) {
+  // SAFETY: 16 writable bytes; the store permits unaligned access.
+  unsafe { _mm_storeu_si128(bytes.as_mut_ptr().cast(), value) }
+}
+
+/// `store` of 4 pixels.
+#[inline]
+#[target_feature(enable = "sse2")]
+#[allow(unsafe_code)]
+fn store_px(pixels: &mut [u32; 4], value: __m128i) {
+  // SAFETY: 16 writable bytes; the store permits unaligned access.
+  unsafe { _mm_storeu_si128(pixels.as_mut_ptr().cast(), value) }
 }
 
 // ---------------------------------------------------------------------------
@@ -114,12 +126,12 @@ fn store(bytes: *mut u8, value: __m128i) {
 #[target_feature(enable = "sse2")]
 pub(super) fn alpha_blend_solid_sse2(dst: &mut [u8], coverage: &[u8], alpha: u8) {
   let alpha = _mm_set1_epi16(i16::from(alpha));
-  for (dst, coverage) in dst.chunks_exact_mut(16).zip(coverage.chunks_exact(16)) {
-    let d = load(dst.as_ptr());
-    let c = load(coverage.as_ptr());
+  for (dst, coverage) in dst.as_chunks_mut::<16>().0.iter_mut().zip(coverage.as_chunks::<16>().0) {
+    let d = load(dst);
+    let c = load(coverage);
     let sl = div255_round(_mm_mullo_epi16(lo(c), alpha));
     let sh = div255_round(_mm_mullo_epi16(hi(c), alpha));
-    store(dst.as_mut_ptr(), _mm_packus_epi16(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
+    store(dst, _mm_packus_epi16(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
   }
 }
 
@@ -127,8 +139,8 @@ pub(super) fn alpha_blend_solid_sse2(dst: &mut [u8], coverage: &[u8], alpha: u8)
 pub(super) fn apply_matte_alpha_sse2(dst: &mut [u32], src: &[u32], source_opacity: u8, inverted: bool) {
   let opacity = _mm_set1_epi16(i16::from(source_opacity));
   let full = _mm_set1_epi16(255);
-  for (dpx, spx) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-    let s = load(spx.as_ptr().cast());
+  for (dpx, spx) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+    let s = load_px(spx);
     // `splat_alpha` replicates each pixel's alpha (lane 3/7 of the half)
     // across its four channel lanes, then `div255(alpha * op)` yields the
     // per-pixel factor on every channel lane; the scalar's factor==255 ("leave
@@ -143,54 +155,54 @@ pub(super) fn apply_matte_alpha_sse2(dst: &mut [u32], src: &[u32], source_opacit
     if _mm_movemask_epi8(_mm_cmpeq_epi16(fl, full)) == 0xFFFF && _mm_movemask_epi8(_mm_cmpeq_epi16(fh, full)) == 0xFFFF {
       continue;
     }
-    let d = load(dpx.as_ptr().cast());
+    let d = load_px(dpx);
     let l = div255_round(_mm_mullo_epi16(lo(d), fl));
     let h = div255_round(_mm_mullo_epi16(hi(d), fh));
-    store(dpx.as_mut_ptr().cast(), _mm_packus_epi16(l, h));
+    store_px(dpx, _mm_packus_epi16(l, h));
   }
 }
 
 #[target_feature(enable = "sse2")]
 pub(super) fn alpha_blend_product_sse2(dst: &mut [u8], lhs: &[u8], rhs: &[u8]) {
-  for ((dst, lhs), rhs) in dst.chunks_exact_mut(16).zip(lhs.chunks_exact(16)).zip(rhs.chunks_exact(16)) {
-    let d = load(dst.as_ptr());
-    let l = load(lhs.as_ptr());
-    let r = load(rhs.as_ptr());
+  for ((dst, lhs), rhs) in dst.as_chunks_mut::<16>().0.iter_mut().zip(lhs.as_chunks::<16>().0).zip(rhs.as_chunks::<16>().0) {
+    let d = load(dst);
+    let l = load(lhs);
+    let r = load(rhs);
     let sl = div255_round(_mm_mullo_epi16(lo(l), lo(r)));
     let sh = div255_round(_mm_mullo_epi16(hi(l), hi(r)));
-    store(dst.as_mut_ptr(), _mm_packus_epi16(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
+    store(dst, _mm_packus_epi16(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
   }
 }
 
 #[target_feature(enable = "sse2")]
 pub(super) fn alpha_blend_uniform_sse2(dst: &mut [u8], source: u8) {
   let source = _mm_set1_epi16(i16::from(source));
-  for dst in dst.chunks_exact_mut(16) {
-    let d = load(dst.as_ptr());
-    store(dst.as_mut_ptr(), _mm_packus_epi16(alpha_over8(lo(d), source), alpha_over8(hi(d), source)));
+  for dst in dst.as_chunks_mut::<16>().0.iter_mut() {
+    let d = load(dst);
+    store(dst, _mm_packus_epi16(alpha_over8(lo(d), source), alpha_over8(hi(d), source)));
   }
 }
 
 #[target_feature(enable = "sse2")]
 pub(super) fn alpha_composite_over_sse2(dst: &mut [u8], src: &[u8], opacity: u8) {
   let opacity = _mm_set1_epi16(i16::from(opacity));
-  for (dst, src) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    let d = load(dst.as_ptr());
-    let s = load(src.as_ptr());
+  for (dst, src) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let d = load(dst);
+    let s = load(src);
     let sl = div255_round(_mm_mullo_epi16(lo(s), opacity));
     let sh = div255_round(_mm_mullo_epi16(hi(s), opacity));
-    store(dst.as_mut_ptr(), _mm_packus_epi16(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
+    store(dst, _mm_packus_epi16(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
   }
 }
 
 #[target_feature(enable = "sse2")]
 pub(super) fn alpha_multiply_sse2(dst: &mut [u8], factors: &[u8]) {
-  for (dst, factors) in dst.chunks_exact_mut(16).zip(factors.chunks_exact(16)) {
-    let d = load(dst.as_ptr());
-    let f = load(factors.as_ptr());
+  for (dst, factors) in dst.as_chunks_mut::<16>().0.iter_mut().zip(factors.as_chunks::<16>().0) {
+    let d = load(dst);
+    let f = load(factors);
     let l = div255_round(_mm_mullo_epi16(lo(d), lo(f)));
     let h = div255_round(_mm_mullo_epi16(hi(d), hi(f)));
-    store(dst.as_mut_ptr(), _mm_packus_epi16(l, h));
+    store(dst, _mm_packus_epi16(l, h));
   }
 }
 
@@ -198,9 +210,9 @@ pub(super) fn alpha_multiply_sse2(dst: &mut [u8], factors: &[u8]) {
 pub(super) fn alpha_matte_sse2(dst: &mut [u8], src: &[u8], opacity: u8, inverted: bool) {
   let opacity = _mm_set1_epi16(i16::from(opacity));
   let full = _mm_set1_epi16(255);
-  for (dst, src) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    let d = load(dst.as_ptr());
-    let s = load(src.as_ptr());
+  for (dst, src) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let d = load(dst);
+    let s = load(src);
     let mut fl = div255_round(_mm_mullo_epi16(lo(s), opacity));
     let mut fh = div255_round(_mm_mullo_epi16(hi(s), opacity));
     if inverted {
@@ -209,7 +221,7 @@ pub(super) fn alpha_matte_sse2(dst: &mut [u8], src: &[u8], opacity: u8, inverted
     }
     let l = div255_round(_mm_mullo_epi16(lo(d), fl));
     let h = div255_round(_mm_mullo_epi16(hi(d), fh));
-    store(dst.as_mut_ptr(), _mm_packus_epi16(l, h));
+    store(dst, _mm_packus_epi16(l, h));
   }
 }
 
@@ -217,9 +229,9 @@ pub(super) fn alpha_matte_sse2(dst: &mut [u8], src: &[u8], opacity: u8, inverted
 pub(super) fn alpha_mask_combine_sse2(dst: &mut [u8], src: &[u8], mode: u8, inverted: bool, opacity: u8) {
   let opacity = _mm_set1_epi16(i16::from(opacity));
   let full = _mm_set1_epi16(255);
-  for (dst, src) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    let d = load(dst.as_ptr());
-    let s = load(src.as_ptr());
+  for (dst, src) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let d = load(dst);
+    let s = load(src);
     let (dl, dh) = (lo(d), hi(d));
     let (mut sl, mut sh) = (lo(s), hi(s));
     if inverted {
@@ -233,7 +245,7 @@ pub(super) fn alpha_mask_combine_sse2(dst: &mut [u8], src: &[u8], mode: u8, inve
       b'f' => _mm_sub_epi16(_mm_max_epi16(old, contribution), _mm_min_epi16(old, contribution)),
       _ => _mm_add_epi16(contribution, div255_round(_mm_mullo_epi16(_mm_sub_epi16(full, contribution), old))),
     };
-    store(dst.as_mut_ptr(), _mm_packus_epi16(combine(dl, cl), combine(dh, ch)));
+    store(dst, _mm_packus_epi16(combine(dl, cl), combine(dh, ch)));
   }
 }
 
@@ -249,8 +261,8 @@ pub(super) fn fill_span_solid_sse2(dst: &mut [u32], cov: &[u8], sr: u32, sg: u32
   let src = _mm_setr_epi16(sr as i16, sg as i16, sb as i16, 255, sr as i16, sg as i16, sb as i16, 255);
   let sa_w = _mm_set1_epi16(sa as i16);
   let full = _mm_set1_epi16(255);
-  for (dpx, cpx) in dst.chunks_exact_mut(4).zip(cov.chunks_exact(4)) {
-    let cw = u32::from_le_bytes(cpx.try_into().unwrap_or([0; 4]));
+  for (dpx, cpx) in dst.as_chunks_mut::<4>().0.iter_mut().zip(cov.as_chunks::<4>().0) {
+    let cw = u32::from_le_bytes(*cpx);
     // rep4 without pshufb: byte-double then word-double turns the four
     // coverage bytes into [c0 x4, c1 x4, c2 x4, c3 x4].
     let c = _mm_cvtsi32_si128(cw as i32);
@@ -262,8 +274,8 @@ pub(super) fn fill_span_solid_sse2(dst: &mut [u32], cov: &[u8], sr: u32, sg: u32
     let s_hi = div255_round(_mm_mullo_epi16(src, ca_hi));
     let inv_lo = _mm_sub_epi16(full, ca_lo);
     let inv_hi = _mm_sub_epi16(full, ca_hi);
-    let d = load(dpx.as_ptr().cast());
-    store(dpx.as_mut_ptr().cast(), _mm_packus_epi16(over(lo(d), s_lo, inv_lo), over(hi(d), s_hi, inv_hi)));
+    let d = load_px(dpx);
+    store_px(dpx, _mm_packus_epi16(over(lo(d), s_lo, inv_lo), over(hi(d), s_hi, inv_hi)));
   }
 }
 
@@ -271,9 +283,9 @@ pub(super) fn fill_span_solid_sse2(dst: &mut [u32], cov: &[u8], sr: u32, sg: u32
 pub(super) fn fill_span_uniform_sse2(dst: &mut [u32], ca: u32, s_r: u32, s_g: u32, s_b: u32) {
   let s = _mm_setr_epi16(s_r as i16, s_g as i16, s_b as i16, ca as i16, s_r as i16, s_g as i16, s_b as i16, ca as i16);
   let inv = _mm_set1_epi16(255 - ca as i16);
-  for dpx in dst.chunks_exact_mut(4) {
-    let d = load(dpx.as_ptr().cast());
-    store(dpx.as_mut_ptr().cast(), _mm_packus_epi16(over(lo(d), s, inv), over(hi(d), s, inv)));
+  for dpx in dst.as_chunks_mut::<4>().0.iter_mut() {
+    let d = load_px(dpx);
+    store_px(dpx, _mm_packus_epi16(over(lo(d), s, inv), over(hi(d), s, inv)));
   }
 }
 
@@ -282,9 +294,9 @@ pub(super) fn composite_over_sse2(dst: &mut [u32], src: &[u32], k: u32) {
   let kq = _mm_set1_epi16(k as i16);
   let full = _mm_set1_epi16(255);
   let zero = _mm_setzero_si128();
-  for (dpx, spx) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-    let d = load(dpx.as_ptr().cast());
-    let s = load(spx.as_ptr().cast());
+  for (dpx, spx) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+    let d = load_px(dpx);
+    let s = load_px(spx);
     // All four source pixels fully transparent: `over` is the identity on
     // dst, so skip the round trip (matches the scalar `if s == 0`).
     if _mm_movemask_epi8(_mm_cmpeq_epi32(s, zero)) == 0xFFFF {
@@ -295,7 +307,7 @@ pub(super) fn composite_over_sse2(dst: &mut [u32], src: &[u32], k: u32) {
     let s_hi = div255_round(_mm_mullo_epi16(s_hi_raw, kq));
     let inv_lo = _mm_sub_epi16(full, div255_round(_mm_mullo_epi16(splat_alpha(s_lo_raw), kq)));
     let inv_hi = _mm_sub_epi16(full, div255_round(_mm_mullo_epi16(splat_alpha(s_hi_raw), kq)));
-    store(dpx.as_mut_ptr().cast(), _mm_packus_epi16(over(lo(d), s_lo, inv_lo), over(hi(d), s_hi, inv_hi)));
+    store_px(dpx, _mm_packus_epi16(over(lo(d), s_lo, inv_lo), over(hi(d), s_hi, inv_hi)));
   }
 }
 
@@ -317,12 +329,7 @@ fn lut_indices(t: __m128, valid: __m128, scale: __m128) -> __m128i {
 #[target_feature(enable = "sse2")]
 fn lut_gather(lut: &[u32], idx: __m128i) -> [u32; 4] {
   let mut raw = [0u32; 4];
-  // SAFETY: `raw` is exactly four u32 = 16 writable bytes, and `storeu`
-  // permits unaligned access.
-  #[allow(unsafe_code)]
-  unsafe {
-    _mm_storeu_si128(raw.as_mut_ptr().cast(), idx)
-  };
+  store_px(&mut raw, idx);
   let [i0, i1, i2, i3] = raw;
   [
     lut.get(i0 as usize).copied().unwrap_or(0),
@@ -334,26 +341,23 @@ fn lut_gather(lut: &[u32], idx: __m128i) -> [u32; 4] {
 
 #[inline]
 #[target_feature(enable = "sse2")]
-fn lut_store(chunk: &mut [u32], lut: &[u32], idx: __m128i) {
-  let [s0, s1, s2, s3] = lut_gather(lut, idx);
-  if let [o0, o1, o2, o3] = chunk {
-    (*o0, *o1, *o2, *o3) = (s0, s1, s2, s3);
-  }
+fn lut_store(chunk: &mut [u32; 4], lut: &[u32], idx: __m128i) {
+  *chunk = lut_gather(lut, idx);
 }
 
 #[inline]
 #[target_feature(enable = "sse2")]
-fn lut_blend_over_k255(dpx: &mut [u32], lut: &[u32], idx: __m128i) {
+fn lut_blend_over_k255(dpx: &mut [u32; 4], lut: &[u32], idx: __m128i) {
   // Source and destination are premultiplied RGBA bytes. k=255 means
   // source channels pass through unchanged.
   let src = lut_gather(lut, idx);
   let full = _mm_set1_epi16(255);
-  let d = load(dpx.as_ptr().cast());
-  let s = load(src.as_ptr().cast());
+  let d = load_px(dpx);
+  let s = load_px(&src);
   let (s_lo, s_hi) = (lo(s), hi(s));
   let inv_lo = _mm_sub_epi16(full, splat_alpha(s_lo));
   let inv_hi = _mm_sub_epi16(full, splat_alpha(s_hi));
-  store(dpx.as_mut_ptr().cast(), _mm_packus_epi16(over(lo(d), s_lo, inv_lo), over(hi(d), s_hi, inv_hi)));
+  store_px(dpx, _mm_packus_epi16(over(lo(d), s_lo, inv_lo), over(hi(d), s_hi, inv_hi)));
 }
 
 /// `|v|` — mask off the sign bit, matching `f32::abs`.
@@ -392,7 +396,7 @@ pub(super) fn linear_lut_fill_sse2(out: &mut [u32], lut: &[u32], row_base: f32, 
   let four = _mm_set1_ps(4.0);
   let inf = _mm_set1_ps(f32::INFINITY);
   let scalev = _mm_set1_ps(scale);
-  for chunk in out.chunks_exact_mut(4) {
+  for chunk in out.as_chunks_mut::<4>().0.iter_mut() {
     let t = _mm_add_ps(t0v, _mm_mul_ps(kf, dtv));
     // is_finite parity: NaN fails the compare, ±inf fails |t|<inf.
     let finite = _mm_cmplt_ps(abs_ps(t), inf);
@@ -409,7 +413,7 @@ pub(super) fn linear_lut_over_sse2(dst: &mut [u32], lut: &[u32], row_base: f32, 
   let four = _mm_set1_ps(4.0);
   let inf = _mm_set1_ps(f32::INFINITY);
   let scalev = _mm_set1_ps(scale);
-  for chunk in dst.chunks_exact_mut(4) {
+  for chunk in dst.as_chunks_mut::<4>().0.iter_mut() {
     let t = _mm_add_ps(t0v, _mm_mul_ps(kf, dtv));
     let finite = _mm_cmplt_ps(abs_ps(t), inf);
     lut_blend_over_k255(chunk, lut, lut_indices(t, finite, scalev));
@@ -430,7 +434,7 @@ pub(super) fn radial_lut_fill_sse2(out: &mut [u32], lut: &[u32], dd0x: f32, dd0y
   let four = _mm_set1_ps(4.0);
   let inf = _mm_set1_ps(f32::INFINITY);
   let scalev = _mm_set1_ps(scale);
-  for chunk in out.chunks_exact_mut(4) {
+  for chunk in out.as_chunks_mut::<4>().0.iter_mut() {
     let ddx = _mm_add_ps(ddx0v, _mm_mul_ps(kf, dav));
     let ddy = _mm_add_ps(ddy0v, _mm_mul_ps(kf, dbv));
     let gg = _mm_add_ps(_mm_mul_ps(ddx, ddx), _mm_mul_ps(ddy, ddy));
@@ -451,7 +455,7 @@ pub(super) fn radial_lut_over_sse2(dst: &mut [u32], lut: &[u32], dd0x: f32, dd0y
   let four = _mm_set1_ps(4.0);
   let inf = _mm_set1_ps(f32::INFINITY);
   let scalev = _mm_set1_ps(scale);
-  for chunk in dst.chunks_exact_mut(4) {
+  for chunk in dst.as_chunks_mut::<4>().0.iter_mut() {
     let ddx = _mm_add_ps(ddx0v, _mm_mul_ps(kf, dav));
     let ddy = _mm_add_ps(ddy0v, _mm_mul_ps(kf, dbv));
     let gg = _mm_add_ps(_mm_mul_ps(ddx, ddx), _mm_mul_ps(ddy, ddy));
@@ -477,7 +481,7 @@ pub(super) fn focal_lut_fill_sse2(out: &mut [u32], lut: &[u32], g0x: f32, g0y: f
   let zero = _mm_setzero_ps();
   let inf = _mm_set1_ps(f32::INFINITY);
   let scalev = _mm_set1_ps(scale);
-  for chunk in out.chunks_exact_mut(4) {
+  for chunk in out.as_chunks_mut::<4>().0.iter_mut() {
     let b = _mm_add_ps(b0v, _mm_mul_ps(kf, dbv));
     let det = _mm_add_ps(d0v, _mm_mul_ps(kf, _mm_add_ps(d1v, _mm_mul_ps(kf, d2v))));
     let sq = _mm_sqrt_ps(det);
@@ -502,7 +506,7 @@ pub(super) fn focal_lut_over_sse2(dst: &mut [u32], lut: &[u32], g0x: f32, g0y: f
   let zero = _mm_setzero_ps();
   let inf = _mm_set1_ps(f32::INFINITY);
   let scalev = _mm_set1_ps(scale);
-  for chunk in dst.chunks_exact_mut(4) {
+  for chunk in dst.as_chunks_mut::<4>().0.iter_mut() {
     let b = _mm_add_ps(b0v, _mm_mul_ps(kf, dbv));
     let det = _mm_add_ps(d0v, _mm_mul_ps(kf, _mm_add_ps(d1v, _mm_mul_ps(kf, d2v))));
     let sq = _mm_sqrt_ps(det);

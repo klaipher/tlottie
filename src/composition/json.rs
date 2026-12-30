@@ -71,7 +71,7 @@ impl<'a> Cursor<'a> {
       return Err(Error::LimitExceeded(Limit::InheritedKeyframeBytes));
     }
     self.allocate(bytes)?;
-    self.state.inherited_keyframe_bytes.set(used + bytes);
+    self.state.inherited_keyframe_bytes.set(used.saturating_add(bytes));
     Ok(())
   }
 
@@ -90,7 +90,7 @@ impl<'a> Cursor<'a> {
       self.state.failed.set(Some(Limit::ParseMemory));
       return Err(Error::LimitExceeded(Limit::ParseMemory));
     }
-    self.state.allocated_bytes.set(used + bytes);
+    self.state.allocated_bytes.set(used.saturating_add(bytes));
     Ok(())
   }
 
@@ -99,7 +99,7 @@ impl<'a> Cursor<'a> {
     if required > values.capacity() {
       let capacity = required.max(values.capacity().saturating_mul(2)).max(4);
       self.allocate(capacity.saturating_sub(values.capacity()).saturating_mul(core::mem::size_of::<T>()))?;
-      values.try_reserve_exact(capacity - values.len()).map_err(|_| Error::LimitExceeded(Limit::ParseMemory))?;
+      values.try_reserve_exact(capacity.saturating_sub(values.len())).map_err(|_| Error::LimitExceeded(Limit::ParseMemory))?;
     }
     Ok(())
   }
@@ -141,7 +141,7 @@ impl<'a> Cursor<'a> {
     if let Some(easing) = cache.get(&key) {
       return Ok(*easing);
     }
-    self.allocate(2 * (core::mem::size_of::<(String, [f32; 4])>() + 1) + key.capacity())?;
+    self.allocate((core::mem::size_of::<(String, [f32; 4])>().saturating_add(1)).saturating_mul(2).saturating_add(key.capacity()))?;
     cache.try_reserve(1).map_err(|_| Error::LimitExceeded(Limit::ParseMemory))?;
     cache.insert(key, controls);
     Ok(controls)
@@ -158,21 +158,21 @@ impl<'a> Cursor<'a> {
   pub fn bump(&mut self) -> Option<u8> {
     let b = self.peek();
     if b.is_some() {
-      self.pos += 1;
+      self.pos = self.pos.saturating_add(1);
     }
     b
   }
 
   pub fn skip_ws(&mut self) {
     while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-      self.pos += 1;
+      self.pos = self.pos.saturating_add(1);
     }
   }
 
   pub fn expect(&mut self, expected: u8) -> Result<()> {
     match self.peek() {
       Some(b) if b == expected => {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         Ok(())
       }
       Some(b) => Err(self.err(JsonErrorKind::UnexpectedByte(b))),
@@ -192,7 +192,7 @@ impl<'a> Cursor<'a> {
     loop {
       match self.bump() {
         Some(b'"') => {
-          return self.bytes.get(start..self.pos - 1).ok_or_else(|| self.err(JsonErrorKind::BadString));
+          return self.bytes.get(start..self.pos.saturating_sub(1)).ok_or_else(|| self.err(JsonErrorKind::BadString));
         }
         Some(b'\\') => {
           if self.bump().is_none() {
@@ -212,19 +212,19 @@ impl<'a> Cursor<'a> {
     let start = self.pos;
     let negative = self.peek() == Some(b'-');
     if negative {
-      self.pos += 1;
+      self.pos = self.pos.saturating_add(1);
     }
     let mut saw_digit = false;
     while matches!(self.peek(), Some(b'0'..=b'9')) {
-      self.pos += 1;
+      self.pos = self.pos.saturating_add(1);
       saw_digit = true;
     }
     let mut integer_token = true;
     if self.peek() == Some(b'.') {
       integer_token = false;
-      self.pos += 1;
+      self.pos = self.pos.saturating_add(1);
       while matches!(self.peek(), Some(b'0'..=b'9')) {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         saw_digit = true;
       }
     }
@@ -233,13 +233,13 @@ impl<'a> Cursor<'a> {
     }
     if matches!(self.peek(), Some(b'e' | b'E')) {
       integer_token = false;
-      self.pos += 1;
+      self.pos = self.pos.saturating_add(1);
       if matches!(self.peek(), Some(b'+' | b'-')) {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
       }
       let mut exp_digit = false;
       while matches!(self.peek(), Some(b'0'..=b'9')) {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         exp_digit = true;
       }
       if !exp_digit {
@@ -252,7 +252,7 @@ impl<'a> Cursor<'a> {
       let mut value = 0u64;
       let mut exact = true;
       for &digit in digits {
-        let Some(next) = value.checked_mul(10).and_then(|v| v.checked_add(u64::from(digit - b'0'))) else {
+        let Some(next) = value.checked_mul(10).and_then(|v| v.checked_add(u64::from(digit.saturating_sub(b'0')))) else {
           exact = false;
           break;
         };
@@ -291,19 +291,19 @@ impl<'a> Cursor<'a> {
         loop {
           match self.bump() {
             Some(b'{' | b'[') => {
-              depth += 1;
+              depth = depth.saturating_add(1);
               if depth > self.max_depth {
                 return Err(Error::LimitExceeded(Limit::NestingDepth));
               }
             }
             Some(b'}' | b']') => {
-              depth -= 1;
+              depth = depth.saturating_sub(1);
               if depth == 0 {
                 return Ok(());
               }
             }
             Some(b'"') => {
-              self.pos -= 1;
+              self.pos = self.pos.saturating_sub(1);
               self.read_string_bytes()?;
             }
             Some(_) => {}
@@ -312,15 +312,15 @@ impl<'a> Cursor<'a> {
         }
       }
       Some(b't') => {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         self.expect_keyword(b"rue")
       }
       Some(b'f') => {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         self.expect_keyword(b"alse")
       }
       Some(b'n') => {
-        self.pos += 1;
+        self.pos = self.pos.saturating_add(1);
         self.expect_keyword(b"ull")
       }
       Some(b'-' | b'0'..=b'9') => self.parse_f64().map(|_| ()),

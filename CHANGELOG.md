@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- 2026-12-30: edition 2024 (the style edition stays 2021; `rustfmt` output is unchanged). `unsafe_code` is forbidden
+  in the pure modules and integer arithmetic is denied in the composition readers, which now saturate or check; the
+  renderer is not changed. One checked helper turns every (pointer, length) of the C and wasm interfaces into a slice.
+  The SSE2, AVX2, AVX-512 and wasm loads and stores take arrays. The `wasm` feature compiles again. Frames of 200
+  files are bit-identical on arm64, AVX2 and SSE2; instructions within 0.3%.
 - 2026-12-30: a gradient or canvas step that finds no rasterizer or color plane draws nothing instead of stopping the
   process (c0b1a9c, eb2ca7d). It relied on two separate checks agreeing; no input is known that made them disagree.
 - 2026-12-30: unsafe code, no change in output. The NEON loads and stores go through array-typed helpers (c287b1a: 33

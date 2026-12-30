@@ -224,7 +224,7 @@ fn parse_vec2_with_empty(c: &mut Cursor<'_>, allow_empty: bool) -> Result<Vec2> 
       // but avoids str::parse on attacker-sized numeric arrays.
       c.skip_value()?;
     }
-    i += 1;
+    i = i.saturating_add(1);
     Ok(())
   })?;
   match got {
@@ -245,7 +245,7 @@ fn parse_color(c: &mut Cursor<'_>) -> Result<Color> {
     } else {
       c.skip_value()?;
     }
-    i += 1;
+    i = i.saturating_add(1);
     Ok(())
   })?;
   if i < 3 {
@@ -284,7 +284,7 @@ fn parse_bool(c: &mut Cursor<'_>) -> Result<bool> {
       let pos = c.pos();
       c.skip_value()?;
       // skip_value validated the keyword; length tells which it was.
-      Ok(c.pos() - pos == 4)
+      Ok(c.pos().saturating_sub(pos) == 4)
     }
     Some(b'0'..=b'9' | b'-') => Ok(parse_f32(c)? != 0.0),
     _ => Err(invalid(c, "expected boolean")),
@@ -368,7 +368,7 @@ fn parse_property_k<T: Lerp + PartialEq, F: Fn(&mut Cursor<'_>) -> Result<T> + C
   kc.skip_ws();
   if kc.peek() == Some(b'[') {
     // Peek inside: array of objects → keyframes; anything else → static.
-    let mut probe = kc.fork_at(kc.pos() + 1);
+    let mut probe = kc.fork_at(kc.pos().saturating_add(1));
     probe.skip_ws();
     if probe.peek() == Some(b'{') {
       let property = parse_keyframes(kc, limits, parse_val)?;
@@ -645,7 +645,7 @@ impl Default for ShapeList {
 impl ShapeList {
   fn push(&mut self, s: Shape, c: &Cursor<'_>, limits: &Limits, count: &mut ShapeCounts) -> Result<()> {
     if is_paint(&s) {
-      count.paints += 1;
+      count.paints = count.paints.saturating_add(1);
       if limits_check() && count.paints > limits.max_paints_per_layer {
         return Err(Error::LimitExceeded(Limit::PaintsPerLayer));
       }
@@ -655,19 +655,19 @@ impl ShapeList {
       }
     }
     if is_focal_radial_gradient(&s) {
-      count.focal_radial_gradients += 1;
+      count.focal_radial_gradients = count.focal_radial_gradients.saturating_add(1);
       if limits_check() && count.focal_radial_gradients > limits.max_focal_radial_gradients_per_layer {
         return Err(Error::LimitExceeded(Limit::FocalRadialGradientsPerLayer));
       }
     }
     if matches!(s, Shape::RoundCorners(_)) {
-      count.round_corners += 1;
+      count.round_corners = count.round_corners.saturating_add(1);
       if limits_check() && count.round_corners > limits.max_round_corners_per_layer {
         return Err(Error::LimitExceeded(Limit::RoundCornersPerLayer));
       }
     }
     if matches!(s, Shape::Trim(_)) {
-      count.trims += 1;
+      count.trims = count.trims.saturating_add(1);
       if limits_check() && count.trims > limits.max_trims_per_layer {
         return Err(Error::LimitExceeded(Limit::TrimsPerLayer));
       }
@@ -684,7 +684,7 @@ impl ShapeList {
       }
     }
     if is_dashed_stroke(&s) {
-      self.dashed_strokes += 1;
+      self.dashed_strokes = self.dashed_strokes.saturating_add(1);
       if limits_check() && self.dashed_strokes > limits.max_dashed_strokes_per_group {
         return Err(Error::LimitExceeded(Limit::DashedStrokesPerGroup));
       }
@@ -699,7 +699,7 @@ impl ShapeList {
       }
     }
     if matches!(s, Shape::GradientStroke(_)) {
-      self.gradient_strokes += 1;
+      self.gradient_strokes = self.gradient_strokes.saturating_add(1);
       if limits_check() && self.gradient_strokes > limits.max_gradient_strokes_per_group {
         return Err(Error::LimitExceeded(Limit::GradientStrokesPerGroup));
       }
@@ -708,7 +708,7 @@ impl ShapeList {
     self.max_dashed_source_segment = self.max_dashed_source_segment.max(segment_span);
     self.dashed_source_len += path_span;
     if is_geometry_source(&s) {
-      self.source_items += 1;
+      self.source_items = self.source_items.saturating_add(1);
     }
     if self.shapes.last().is_some_and(|previous| redundant_opaque_gradient_fill(previous, &s)) {
       return Ok(());
@@ -789,13 +789,13 @@ fn parse_shape_list(c: &mut Cursor<'_>, limits: &Limits, depth: usize, count: &m
     }
     list.first = false;
     c.skip_ws();
-    count.items += 1;
+    count.items = count.items.saturating_add(1);
     if limits_check() && count.items > limits.max_shapes_per_layer {
       return Err(Error::LimitExceeded(Limit::ShapesPerLayer));
     }
     match parse_shape_item(c, limits)? {
       ParsedItem::Group { pos, inline } => {
-        if depth + parents.len() + 1 > MAX_GROUP_DEPTH {
+        if depth.saturating_add(parents.len()).saturating_add(1) > MAX_GROUP_DEPTH {
           return Err(Error::LimitExceeded(Limit::NestingDepth));
         }
         let parent = if inline {
@@ -920,7 +920,7 @@ fn dash_period(dashes: &[DashElement]) -> Option<f32> {
   // gets a synthesized gap, then the final value is consumed as offset.
   if values.len() % 2 == 0 {
     let last = values.last().copied().unwrap_or(0.0);
-    let prev = values.get(values.len() - 2).copied().unwrap_or(0.0);
+    let prev = values.get(values.len().saturating_sub(2)).copied().unwrap_or(0.0);
     if let Some(slot) = values.last_mut() {
       *slot = prev;
     }
@@ -981,7 +981,7 @@ fn path_keyframe_values(property: &Property<PathData>) -> Vec<&PathData> {
   match property {
     Property::Static(data) => vec![data],
     Property::Animated(timeline) => {
-      let mut values = Vec::with_capacity(2 * (timeline.rest.len() + 1));
+      let mut values = Vec::with_capacity(timeline.rest.len().saturating_add(1).saturating_mul(2));
       values.push(&timeline.first.value);
       values.extend(timeline.first.end.as_ref());
       for keyframe in &timeline.rest {
@@ -1026,11 +1026,11 @@ fn path_data_span(data: &PathData) -> (f32, f32) {
     return (0.0, 0.0);
   }
   let at = |list: &[Vec2], i: usize| list.get(i).copied().unwrap_or(Vec2::new(0.0, 0.0));
-  let last = if data.closed { count } else { count - 1 };
+  let last = if data.closed { count } else { count.saturating_sub(1) };
   let mut max = 0.0f32;
   let mut sum = 0.0f32;
   for i in 0..last {
-    let j = if i + 1 == count { 0 } else { i + 1 };
+    let j = if i.saturating_add(1) == count { 0 } else { i.saturating_add(1) };
     let span = cubic_span(at(&data.vertices, i), at(&data.out_tangents, i), at(&data.in_tangents, j), at(&data.vertices, j));
     max = max.max(span);
     sum += span;
@@ -1722,7 +1722,7 @@ fn parse_layer(
     }
   }
   if kind == LayerKind::Shape && paint_count > 0 {
-    *total_painted_shape_layers += 1;
+    *total_painted_shape_layers = total_painted_shape_layers.saturating_add(1);
     if limits_check() && *total_painted_shape_layers > limits.max_painted_shape_layers {
       return Err(Error::LimitExceeded(Limit::PaintedShapeLayers));
     }
@@ -1747,7 +1747,7 @@ fn parse_layer(
     _ => None,
   };
   if solid.is_some() {
-    *total_solid_layers += 1;
+    *total_solid_layers = total_solid_layers.saturating_add(1);
     if limits_check() && *total_solid_layers > limits.max_solid_layers {
       return Err(Error::LimitExceeded(Limit::SolidLayers));
     }
@@ -1902,7 +1902,7 @@ fn apply_source_colors_layers(layers: &mut [Layer], replacements: &crate::compat
 
 fn insert_color(c: &Cursor<'_>, lookup: &mut crate::compat::HashMap<u32, u32>, source: u32, target: u32) -> Result<()> {
   if !lookup.contains_key(&source) {
-    c.allocate(2 * (core::mem::size_of::<(u32, u32)>() + 1))?;
+    c.allocate(core::mem::size_of::<(u32, u32)>().saturating_add(1).saturating_mul(2))?;
     lookup.try_reserve(1).map_err(|_| Error::LimitExceeded(Limit::ParseMemory))?;
     lookup.insert(source, target);
   }
@@ -2208,7 +2208,7 @@ fn parse_layer_list(
 ) -> Result<Vec<Layer>> {
   let mut layers = Vec::new();
   for_each_element(c, |c| {
-    *total_layers += 1;
+    *total_layers = total_layers.saturating_add(1);
     // Bound model allocation even when renderer tests bypass shape checks.
     if *total_layers > limits.max_layers {
       return Err(Error::LimitExceeded(Limit::Layers));
@@ -2226,16 +2226,16 @@ fn parse_hex_color(raw: &[u8]) -> Option<Color> {
   let hex = raw.strip_prefix(b"#").unwrap_or(raw);
   let nib = |b: u8| -> Option<u32> {
     match b {
-      b'0'..=b'9' => Some(u32::from(b - b'0')),
-      b'a'..=b'f' => Some(u32::from(b - b'a' + 10)),
-      b'A'..=b'F' => Some(u32::from(b - b'A' + 10)),
+      b'0'..=b'9' => Some(u32::from(b.saturating_sub(b'0'))),
+      b'a'..=b'f' => Some(u32::from(b.saturating_sub(b'a').saturating_add(10))),
+      b'A'..=b'F' => Some(u32::from(b.saturating_sub(b'A').saturating_add(10))),
       _ => None,
     }
   };
   let byte = |i: usize| -> Option<f32> {
     let hi = nib(*hex.get(i)?)?;
-    let lo = nib(*hex.get(i + 1)?)?;
-    Some((hi * 16 + lo) as f32 / 255.0)
+    let lo = nib(*hex.get(i.saturating_add(1))?)?;
+    Some((hi.saturating_mul(16).saturating_add(lo)) as f32 / 255.0)
   };
   Some(Color {
     r: byte(0)?,

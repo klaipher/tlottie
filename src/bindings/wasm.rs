@@ -1,5 +1,6 @@
 #![allow(unsafe_code)]
 
+use super::slice::slice;
 use alloc::alloc::{alloc, dealloc};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
@@ -32,7 +33,7 @@ pub struct Instance {
 
 /// Allocates `len` bytes for JS to copy input into. Returns null on failure
 /// (zero `len`, or OOM).
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn tlottie_alloc(len: usize) -> *mut u8 {
   match Layout::from_size_align(len, 1) {
     Ok(layout) if len > 0 => {
@@ -47,7 +48,7 @@ pub extern "C" fn tlottie_alloc(len: usize) -> *mut u8 {
 ///
 /// # Safety
 /// `ptr` must come from `tlottie_alloc(len)` and not have been freed.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_free(ptr: *mut u8, len: usize) {
   if ptr.is_null() {
     return;
@@ -66,7 +67,7 @@ pub unsafe extern "C" fn tlottie_free(ptr: *mut u8, len: usize) {
 /// # Safety
 /// `json_ptr..json_ptr+json_len` must be readable (a `tlottie_alloc` buffer JS
 /// filled).
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_new(json_ptr: *const u8, json_len: usize) -> *mut Instance {
   unsafe { tlottie_new_with_options(json_ptr, json_len, 0, core::ptr::null(), 0) }
 }
@@ -76,7 +77,7 @@ pub unsafe extern "C" fn tlottie_new(json_ptr: *const u8, json_len: usize) -> *m
 /// # Safety
 /// All supplied wasm-memory byte ranges and the replacement array must be
 /// readable for the duration of this call.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_new_with_options(
   json_ptr: *const u8,
   json_len: usize,
@@ -90,35 +91,22 @@ pub unsafe extern "C" fn tlottie_new_with_options(
   let Some(fitz_modifier) = FitzModifier::from_u32(fitz_modifier) else {
     return core::ptr::null_mut();
   };
-  if json_len > isize::MAX as usize {
-    return core::ptr::null_mut();
-  }
-  if replacements_len != 0
-    && (replacements_ptr.is_null()
-      || !replacements_ptr.is_aligned()
-      || replacements_len.checked_mul(core::mem::size_of::<WasmLayerColorReplacement>()).is_none_or(|b| b > isize::MAX as usize))
-  {
-    return core::ptr::null_mut();
-  }
   // SAFETY: caller contract — the range is a live allocation.
-  let json = unsafe { core::slice::from_raw_parts(json_ptr, json_len) };
-  let raw_replacements = if replacements_len == 0 {
-    &[]
-  } else {
-    unsafe { core::slice::from_raw_parts(replacements_ptr, replacements_len) }
+  let Some(json) = (unsafe { slice(json_ptr, json_len) }) else {
+    return core::ptr::null_mut();
+  };
+  // SAFETY: caller contract — the array is a live allocation.
+  let Some(raw_replacements) = (unsafe { slice(replacements_ptr, replacements_len) }) else {
+    return core::ptr::null_mut();
   };
   let mut layer_color_replacements = Vec::new();
   if layer_color_replacements.try_reserve_exact(raw_replacements.len()).is_err() {
     return core::ptr::null_mut();
   }
   for replacement in raw_replacements {
-    if replacement.layer_name_prefix_len != 0 && (replacement.layer_name_prefix.is_null() || replacement.layer_name_prefix_len > isize::MAX as usize) {
+    // SAFETY: caller contract — the prefix is a live allocation.
+    let Some(bytes) = (unsafe { slice(replacement.layer_name_prefix, replacement.layer_name_prefix_len) }) else {
       return core::ptr::null_mut();
-    }
-    let bytes = if replacement.layer_name_prefix_len == 0 {
-      &[]
-    } else {
-      unsafe { core::slice::from_raw_parts(replacement.layer_name_prefix, replacement.layer_name_prefix_len) }
     };
     let Ok(prefix) = core::str::from_utf8(bytes) else {
       return core::ptr::null_mut();
@@ -148,7 +136,7 @@ pub unsafe extern "C" fn tlottie_new_with_options(
 ///
 /// # Safety
 /// `inst` must come from `tlottie_new` and not have been dropped.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_drop(inst: *mut Instance) {
   if !inst.is_null() {
     // SAFETY: caller contract — inst is a live Box from tlottie_new.
@@ -158,7 +146,7 @@ pub unsafe extern "C" fn tlottie_drop(inst: *mut Instance) {
 
 /// # Safety
 /// `inst` must be a live instance from `tlottie_new`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_width(inst: *const Instance) -> u32 {
   // SAFETY: caller contract.
   unsafe { inst.as_ref() }.map_or(0, |i| i.anim.composition().width)
@@ -166,7 +154,7 @@ pub unsafe extern "C" fn tlottie_width(inst: *const Instance) -> u32 {
 
 /// # Safety
 /// `inst` must be a live instance from `tlottie_new`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_height(inst: *const Instance) -> u32 {
   // SAFETY: caller contract.
   unsafe { inst.as_ref() }.map_or(0, |i| i.anim.composition().height)
@@ -174,7 +162,7 @@ pub unsafe extern "C" fn tlottie_height(inst: *const Instance) -> u32 {
 
 /// # Safety
 /// `inst` must be a live instance from `tlottie_new`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_frame_rate(inst: *const Instance) -> f32 {
   // SAFETY: caller contract.
   unsafe { inst.as_ref() }.map_or(0.0, |i| i.anim.composition().frame_rate)
@@ -182,7 +170,7 @@ pub unsafe extern "C" fn tlottie_frame_rate(inst: *const Instance) -> f32 {
 
 /// # Safety
 /// `inst` must be a live instance from `tlottie_new`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_frame_count(inst: *const Instance) -> u32 {
   // SAFETY: caller contract.
   unsafe { inst.as_ref() }.map_or(0, |i| i.anim.composition().frame_count())
@@ -195,7 +183,7 @@ pub unsafe extern "C" fn tlottie_frame_count(inst: *const Instance) -> u32 {
 ///
 /// # Safety
 /// `inst` must be a live instance from `tlottie_new`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32) -> *const u8 {
   // SAFETY: this function has the same instance contract as the extended API.
   unsafe { tlottie_render_with_options(inst, frame, width, height, antialias, RenderOptions::default().curve_tolerance) }
@@ -206,7 +194,7 @@ pub unsafe extern "C" fn tlottie_render(inst: *mut Instance, frame: f32, width: 
 ///
 /// # Safety
 /// `inst` must be a live instance from `tlottie_new`.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_with_options(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, curve_tolerance: f32) -> *const u8 {
   // SAFETY: caller contract.
   let Some(inst) = (unsafe { inst.as_mut() }) else {
@@ -262,13 +250,13 @@ pub unsafe extern "C" fn tlottie_render_with_options(inst: *mut Instance, frame:
 
 /// Renders directly into a `width * height` Alpha8 buffer owned by the
 /// instance. The returned pointer remains valid until the next render call.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32) -> *const u8 {
   unsafe { tlottie_render_alpha8_with_options(inst, frame, width, height, antialias, RenderOptions::default().curve_tolerance) }
 }
 
 /// Like [`tlottie_render_alpha8`], with an explicit curve tolerance.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_with_options(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, curve_tolerance: f32) -> *const u8 {
   let Some(inst) = (unsafe { inst.as_mut() }) else {
     return core::ptr::null();
@@ -282,13 +270,13 @@ pub unsafe extern "C" fn tlottie_render_alpha8_with_options(inst: *mut Instance,
 /// Renders Alpha8 and expands it into straight-alpha RGBA8 using the constant
 /// RGB color encoded as `0x00RRGGBB`. The returned instance-owned buffer has
 /// `width * height * 4` bytes and is overwritten by the next render call.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_color(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, color: u32) -> *const u8 {
   unsafe { tlottie_render_alpha8_color_with_options(inst, frame, width, height, antialias, color, RenderOptions::default().curve_tolerance) }
 }
 
 /// Like [`tlottie_render_alpha8_color`], with an explicit curve tolerance.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_color_with_options(inst: *mut Instance, frame: f32, width: u32, height: u32, antialias: u32, color: u32, curve_tolerance: f32) -> *const u8 {
   let Some(inst) = (unsafe { inst.as_mut() }) else {
     return core::ptr::null();

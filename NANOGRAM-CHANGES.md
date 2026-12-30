@@ -24,3 +24,6 @@ The nanogram branch starts at dkaraush/tlottie 59164037c284f877c75b9b791d2cdd098
   commented under denied lints, unchecked arithmetic denied in the C API. Release
   overflow checks stay off: rendering takes 13.5% more instructions with them on an
   M4; parsing is unchanged.
+- Edition 2024 (2026-12-30). `#![forbid(unsafe_code)]` in pure module files, `clippy::arithmetic_side_effects` denied
+  in `composition/`, `src/bindings/slice.rs` for the (pointer, length) pairs of the C and wasm interfaces, array-typed
+  SIMD loads and stores. When merging upstream, keep integer arithmetic of the readers checked.

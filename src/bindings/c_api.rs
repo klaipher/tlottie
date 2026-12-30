@@ -4,6 +4,7 @@
 #![deny(clippy::arithmetic_side_effects)] // every number here is a stranger's: checked arithmetic only
 
 use crate::{CPURenderer, ChannelOrder, Composition, FitzModifier, LayerColorReplacement, Limits, ParseOptions, RenderOptions, SourceColorReplacement};
+use super::slice::{slice, slice_mut};
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -37,7 +38,7 @@ pub struct TLottieInstance {
 ///
 /// # Safety
 /// `json_ptr..json_ptr+json_len` must be readable for the duration of the call.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_new(json_ptr: *const u8, json_len: usize) -> *mut TLottieInstance {
   // SAFETY: the caller's JSON range, and no replacements.
   unsafe { tlottie_new_with_options(json_ptr, json_len, 0, core::ptr::null(), 0, core::ptr::null(), 0, 0) }
@@ -55,7 +56,7 @@ pub unsafe extern "C" fn tlottie_new(json_ptr: *const u8, json_len: usize) -> *m
 ///
 /// # Safety
 /// The JSON and every prefix byte range must be readable for this call.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_new_with_options(
   json_ptr: *const u8,
   json_len: usize,
@@ -75,44 +76,26 @@ pub unsafe extern "C" fn tlottie_new_with_options(
   let Some(channel_order) = ChannelOrder::from_u32(channel_order) else {
     return core::ptr::null_mut();
   };
-  if json_len > isize::MAX as usize {
+  // SAFETY: the JSON range is the caller's for this call (the header).
+  let Some(json) = (unsafe { slice(json_ptr, json_len) }) else {
     return core::ptr::null_mut();
-  }
-  if replacements_len != 0
-    && (replacements_ptr.is_null()
-      || !replacements_ptr.is_aligned()
-      || replacements_len.checked_mul(core::mem::size_of::<TLottieLayerColorReplacement>()).is_none_or(|b| b > isize::MAX as usize))
-  {
+  };
+  // SAFETY: the replacement arrays are the caller's for this call (the header).
+  let Some(raw_replacements) = (unsafe { slice(replacements_ptr, replacements_len) }) else {
     return core::ptr::null_mut();
-  }
-  if color_replacements_len != 0
-    && (color_replacements_ptr.is_null()
-      || !color_replacements_ptr.is_aligned()
-      || color_replacements_len.checked_mul(core::mem::size_of::<TLottieColorReplacement>()).is_none_or(|b| b > isize::MAX as usize))
-  {
+  };
+  // SAFETY: as the layer replacements above.
+  let Some(raw_color_replacements) = (unsafe { slice(color_replacements_ptr, color_replacements_len) }) else {
     return core::ptr::null_mut();
-  }
-  // SAFETY: not null, at most `isize::MAX` bytes, readable for this call by the caller's contract.
-  let json = unsafe { core::slice::from_raw_parts(json_ptr, json_len) };
-  let raw_replacements = if replacements_len == 0 {
-    &[]
-  } else {
-    // SAFETY: not null, aligned, no longer than an array can be (all checked above); the caller's for this call.
-    unsafe { core::slice::from_raw_parts(replacements_ptr, replacements_len) }
   };
   let mut layer_color_replacements = Vec::new();
   if layer_color_replacements.try_reserve_exact(raw_replacements.len()).is_err() {
     return core::ptr::null_mut();
   }
   for replacement in raw_replacements {
-    if replacement.layer_name_prefix_len != 0 && (replacement.layer_name_prefix.is_null() || replacement.layer_name_prefix_len > isize::MAX as usize) {
+    // SAFETY: the prefix is readable for this call (the header).
+    let Some(bytes) = (unsafe { slice(replacement.layer_name_prefix, replacement.layer_name_prefix_len) }) else {
       return core::ptr::null_mut();
-    }
-    let bytes = if replacement.layer_name_prefix_len == 0 {
-      &[]
-    } else {
-      // SAFETY: not null and at most `isize::MAX` bytes (checked above), readable for this call (the header).
-      unsafe { core::slice::from_raw_parts(replacement.layer_name_prefix, replacement.layer_name_prefix_len) }
     };
     let Ok(prefix) = core::str::from_utf8(bytes) else {
       return core::ptr::null_mut();
@@ -122,12 +105,6 @@ pub unsafe extern "C" fn tlottie_new_with_options(
       color: replacement.color,
     });
   }
-  let raw_color_replacements = if color_replacements_len == 0 {
-    &[]
-  } else {
-    // SAFETY: as the layer replacements above.
-    unsafe { core::slice::from_raw_parts(color_replacements_ptr, color_replacements_len) }
-  };
   let mut source_color_replacements = Vec::new();
   if source_color_replacements.try_reserve_exact(raw_color_replacements.len()).is_err() {
     return core::ptr::null_mut();
@@ -155,7 +132,7 @@ pub unsafe extern "C" fn tlottie_new_with_options(
 /// # Safety
 /// `anim` must be null or a handle returned by [`tlottie_new`] that
 /// has not already been dropped.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_drop(anim: *mut TLottieInstance) {
   if !anim.is_null() {
     // SAFETY: a handle from `Box::into_raw` in `tlottie_new_with_options`, not dropped before (the header).
@@ -167,7 +144,7 @@ pub unsafe extern "C" fn tlottie_drop(anim: *mut TLottieInstance) {
 ///
 /// # Safety
 /// `anim` must be null or a live handle returned by [`tlottie_new`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_width(anim: *const TLottieInstance) -> u32 {
   // SAFETY: null or a live handle (the header).
   unsafe { anim.as_ref() }.map_or(0, |a| a.renderer.composition().width)
@@ -177,7 +154,7 @@ pub unsafe extern "C" fn tlottie_width(anim: *const TLottieInstance) -> u32 {
 ///
 /// # Safety
 /// `anim` must be null or a live handle returned by [`tlottie_new`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_height(anim: *const TLottieInstance) -> u32 {
   // SAFETY: null or a live handle (the header).
   unsafe { anim.as_ref() }.map_or(0, |a| a.renderer.composition().height)
@@ -187,7 +164,7 @@ pub unsafe extern "C" fn tlottie_height(anim: *const TLottieInstance) -> u32 {
 ///
 /// # Safety
 /// `anim` must be null or a live handle returned by [`tlottie_new`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_frame_rate(anim: *const TLottieInstance) -> f32 {
   // SAFETY: null or a live handle (the header).
   unsafe { anim.as_ref() }.map_or(0.0, |a| a.renderer.composition().frame_rate)
@@ -197,7 +174,7 @@ pub unsafe extern "C" fn tlottie_frame_rate(anim: *const TLottieInstance) -> f32
 ///
 /// # Safety
 /// `anim` must be null or a live handle returned by [`tlottie_new`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_frame_count(anim: *const TLottieInstance) -> u32 {
   // SAFETY: null or a live handle (the header).
   unsafe { anim.as_ref() }.map_or(0, |a| a.renderer.composition().frame_count())
@@ -214,7 +191,7 @@ pub unsafe extern "C" fn tlottie_frame_count(anim: *const TLottieInstance) -> u3
 /// # Safety
 /// `anim` must be a live handle returned by [`tlottie_new`].
 /// `out` must point to at least `out_len` writable `u32`s.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render(anim: *mut TLottieInstance, frame: f32, width: u32, height: u32, out: *mut u32, out_len: usize, antialias: u32) -> i32 {
   // SAFETY: this function has the same pointer contract as the extended API.
   unsafe { tlottie_render_with_options(anim, frame, width, height, out, out_len, antialias, RenderOptions::default().curve_tolerance, 1) }
@@ -232,7 +209,7 @@ pub unsafe extern "C" fn tlottie_render(anim: *mut TLottieInstance, frame: f32, 
 /// # Safety
 /// `anim` must be a live handle returned by [`tlottie_new`].
 /// `out` must point to at least `out_len` writable `u32`s.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_with_options(
   anim: *mut TLottieInstance,
   frame: f32,
@@ -254,11 +231,13 @@ pub unsafe extern "C" fn tlottie_render_with_options(
   let Some(px) = (width as usize).checked_mul(height as usize) else {
     return -2;
   };
-  if out_len < px || px.checked_mul(core::mem::size_of::<u32>()).is_none_or(|b| b > isize::MAX as usize) {
+  if out_len < px {
     return -2;
   }
-  // SAFETY: not null, aligned, `px <= out_len` words the caller lets us write, `px * 4 <= isize::MAX`.
-  let pixels = unsafe { core::slice::from_raw_parts_mut(out, px) };
+  // SAFETY: `px <= out_len` words the caller lets us write.
+  let Some(pixels) = (unsafe { slice_mut(out, px) }) else {
+    return -2;
+  };
   match anim.renderer.render(
     frame,
     pixels,
@@ -281,7 +260,7 @@ pub unsafe extern "C" fn tlottie_render_with_options(
 /// # Safety
 /// `anim` must be a live handle returned by [`tlottie_new`]. `out` must
 /// point to at least `out_len` writable bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8(anim: *mut TLottieInstance, frame: f32, width: u32, height: u32, out: *mut u8, out_len: usize, antialias: u32) -> i32 {
   // SAFETY: this function's pointer contract is that one's.
   unsafe { tlottie_render_alpha8_with_options(anim, frame, width, height, out, out_len, antialias, RenderOptions::default().curve_tolerance, 1) }
@@ -292,7 +271,7 @@ pub unsafe extern "C" fn tlottie_render_alpha8(anim: *mut TLottieInstance, frame
 ///
 /// # Safety
 /// The pointer requirements are identical to [`tlottie_render_alpha8`].
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn tlottie_render_alpha8_with_options(
   anim: *mut TLottieInstance,
   frame: f32,
@@ -314,11 +293,13 @@ pub unsafe extern "C" fn tlottie_render_alpha8_with_options(
   let Some(px) = (width as usize).checked_mul(height as usize) else {
     return -2;
   };
-  if out_len < px || px.checked_mul(core::mem::size_of::<u32>()).is_none_or(|b| b > isize::MAX as usize) {
+  if out_len < px {
     return -2;
   }
-  // SAFETY: not null, `px <= out_len` bytes the caller lets us write, `px <= isize::MAX`.
-  let alpha = unsafe { core::slice::from_raw_parts_mut(out, px) };
+  // SAFETY: `px <= out_len` bytes the caller lets us write.
+  let Some(alpha) = (unsafe { slice_mut(out, px) }) else {
+    return -2;
+  };
   match anim.renderer.render_alpha8(
     frame,
     alpha,
@@ -333,5 +314,54 @@ pub unsafe extern "C" fn tlottie_render_alpha8_with_options(
   ) {
     Ok(()) => 0,
     Err(_) => -3,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const SQUARE: &str = r#"{"v":"5.5","fr":30,"ip":0,"op":2,"w":8,"h":8,"layers":[{"ty":4,"ip":0,"op":2,"ks":{},"shapes":[{"ty":"rc","p":{"k":[4,4]},"s":{"k":[4,4]},"r":{"k":0}},{"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}]}]}"#;
+
+  /// Every entry point as C calls it, with what C can get wrong (Miri runs this).
+  #[test]
+  #[allow(clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block)]
+  fn the_c_interface() {
+    let json = SQUARE.as_bytes();
+    let prefix = b"a";
+    let layer = TLottieLayerColorReplacement { layer_name_prefix: prefix.as_ptr(), layer_name_prefix_len: 1, color: 0xff00_ff00 };
+    let color = TLottieColorReplacement { source_color: 0xffff_0000, target_color: 0xff00_00ff };
+    let null = core::ptr::null_mut::<TLottieInstance>();
+    unsafe {
+      assert!(tlottie_new(core::ptr::null(), 0).is_null());
+      assert!(tlottie_new(json.as_ptr(), 0).is_null());
+      assert!(tlottie_new(json.as_ptr(), usize::MAX).is_null());
+      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 1, core::ptr::null(), 0, 0).is_null());
+      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, &layer, usize::MAX, core::ptr::null(), 0, 0).is_null());
+      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 0, &color, usize::MAX, 0).is_null());
+      let odd = (&raw const color).cast::<u8>().wrapping_add(1).cast::<TLottieColorReplacement>();
+      assert!(tlottie_new_with_options(json.as_ptr(), json.len(), 0, core::ptr::null(), 0, odd, 1, 0).is_null());
+
+      let anim = tlottie_new_with_options(json.as_ptr(), json.len(), 0, &layer, 1, &color, 1, 0);
+      assert!(!anim.is_null());
+      assert_eq!((tlottie_width(anim), tlottie_height(anim), tlottie_frame_count(anim)), (8, 8, 1));
+      assert_eq!((tlottie_width(null), tlottie_height(null), tlottie_frame_count(null)), (0, 0, 0));
+      assert!(tlottie_frame_rate(anim) > 0.0 && tlottie_frame_rate(null) == 0.0);
+
+      let mut pixels = [0u32; 64];
+      let mut alpha = [0u8; 64];
+      assert_eq!(tlottie_render(anim, 0.0, 8, 8, pixels.as_mut_ptr(), 64, 1), 0);
+      assert!(pixels.iter().any(|&p| p != 0));
+      assert_eq!(tlottie_render_alpha8(anim, 0.0, 8, 8, alpha.as_mut_ptr(), 64, 1), 0);
+      assert!(alpha.iter().any(|&a| a != 0));
+      assert_eq!(tlottie_render(null, 0.0, 8, 8, pixels.as_mut_ptr(), 64, 1), -1);
+      assert_eq!(tlottie_render(anim, 0.0, 8, 8, core::ptr::null_mut(), 64, 1), -1);
+      assert_eq!(tlottie_render(anim, 0.0, 8, 8, pixels.as_mut_ptr(), 63, 1), -2);
+      assert_eq!(tlottie_render(anim, 0.0, u32::MAX, u32::MAX, pixels.as_mut_ptr(), usize::MAX, 1), -2);
+      assert_eq!(tlottie_render_alpha8(anim, 0.0, 8, 8, alpha.as_mut_ptr(), 63, 1), -2);
+      assert_eq!(tlottie_render_alpha8(anim, 0.0, u32::MAX, u32::MAX, alpha.as_mut_ptr(), usize::MAX, 1), -2);
+      tlottie_drop(anim);
+      tlottie_drop(null);
+    }
   }
 }

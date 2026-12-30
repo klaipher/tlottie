@@ -99,5 +99,5 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 /// Abort builds never unwind, but Android's precompiled `core` and `alloc`
 /// still carry weak DWARF references to this symbol. It is therefore only a
 /// link-time anchor and cannot be reached through Rust panic control flow.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}

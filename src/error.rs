@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use core::fmt;
 
 /// Everything tlottie can fail with. The library never panics: any input,

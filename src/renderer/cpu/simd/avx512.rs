@@ -83,25 +83,37 @@ fn splat_alpha(half: __m512i) -> __m512i {
 /// Unaligned 64-byte load.
 #[inline]
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
-fn load(bytes: *const u8) -> __m512i {
-  // SAFETY: every caller passes a pointer to a `chunks_exact` window, so
-  // 64 readable bytes are guaranteed; `loadu` permits unaligned access.
-  #[allow(unsafe_code)]
-  unsafe {
-    _mm512_loadu_si512(bytes.cast())
-  }
+#[allow(unsafe_code)]
+fn load(bytes: &[u8; 64]) -> __m512i {
+  // SAFETY: 64 readable bytes; the load permits unaligned access.
+  unsafe { _mm512_loadu_si512(bytes.as_ptr().cast()) }
+}
+
+/// `load` of 16 pixels.
+#[inline]
+#[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
+#[allow(unsafe_code)]
+fn load_px(pixels: &[u32; 16]) -> __m512i {
+  // SAFETY: 64 readable bytes; the load permits unaligned access.
+  unsafe { _mm512_loadu_si512(pixels.as_ptr().cast()) }
 }
 
 /// Unaligned 64-byte store.
 #[inline]
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
-fn store(bytes: *mut u8, value: __m512i) {
-  // SAFETY: every caller passes a pointer to a `chunks_exact_mut` window,
-  // so 64 writable bytes are guaranteed; `storeu` permits unaligned access.
-  #[allow(unsafe_code)]
-  unsafe {
-    _mm512_storeu_si512(bytes.cast(), value)
-  }
+#[allow(unsafe_code)]
+fn store(bytes: &mut [u8; 64], value: __m512i) {
+  // SAFETY: 64 writable bytes; the store permits unaligned access.
+  unsafe { _mm512_storeu_si512(bytes.as_mut_ptr().cast(), value) }
+}
+
+/// `store` of 16 pixels.
+#[inline]
+#[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
+#[allow(unsafe_code)]
+fn store_px(pixels: &mut [u32; 16], value: __m512i) {
+  // SAFETY: 64 writable bytes; the store permits unaligned access.
+  unsafe { _mm512_storeu_si512(pixels.as_mut_ptr().cast(), value) }
 }
 
 // ---------------------------------------------------------------------------
@@ -111,56 +123,56 @@ fn store(bytes: *mut u8, value: __m512i) {
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn alpha_blend_solid_avx512(dst: &mut [u8], coverage: &[u8], alpha: u8) {
   let alpha = _mm512_set1_epi16(i16::from(alpha));
-  for (dst, coverage) in dst.chunks_exact_mut(64).zip(coverage.chunks_exact(64)) {
-    let d = load(dst.as_ptr());
-    let c = load(coverage.as_ptr());
+  for (dst, coverage) in dst.as_chunks_mut::<64>().0.iter_mut().zip(coverage.as_chunks::<64>().0) {
+    let d = load(dst);
+    let c = load(coverage);
     let sl = div255_round(_mm512_mullo_epi16(lo(c), alpha));
     let sh = div255_round(_mm512_mullo_epi16(hi(c), alpha));
-    store(dst.as_mut_ptr(), pack(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
+    store(dst, pack(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
   }
 }
 
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn alpha_blend_product_avx512(dst: &mut [u8], lhs: &[u8], rhs: &[u8]) {
-  for ((dst, lhs), rhs) in dst.chunks_exact_mut(64).zip(lhs.chunks_exact(64)).zip(rhs.chunks_exact(64)) {
-    let d = load(dst.as_ptr());
-    let l = load(lhs.as_ptr());
-    let r = load(rhs.as_ptr());
+  for ((dst, lhs), rhs) in dst.as_chunks_mut::<64>().0.iter_mut().zip(lhs.as_chunks::<64>().0).zip(rhs.as_chunks::<64>().0) {
+    let d = load(dst);
+    let l = load(lhs);
+    let r = load(rhs);
     let sl = div255_round(_mm512_mullo_epi16(lo(l), lo(r)));
     let sh = div255_round(_mm512_mullo_epi16(hi(l), hi(r)));
-    store(dst.as_mut_ptr(), pack(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
+    store(dst, pack(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
   }
 }
 
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn alpha_blend_uniform_avx512(dst: &mut [u8], source: u8) {
   let source = _mm512_set1_epi16(i16::from(source));
-  for dst in dst.chunks_exact_mut(64) {
-    let d = load(dst.as_ptr());
-    store(dst.as_mut_ptr(), pack(alpha_over8(lo(d), source), alpha_over8(hi(d), source)));
+  for dst in dst.as_chunks_mut::<64>().0.iter_mut() {
+    let d = load(dst);
+    store(dst, pack(alpha_over8(lo(d), source), alpha_over8(hi(d), source)));
   }
 }
 
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn alpha_composite_over_avx512(dst: &mut [u8], src: &[u8], opacity: u8) {
   let opacity = _mm512_set1_epi16(i16::from(opacity));
-  for (dst, src) in dst.chunks_exact_mut(64).zip(src.chunks_exact(64)) {
-    let d = load(dst.as_ptr());
-    let s = load(src.as_ptr());
+  for (dst, src) in dst.as_chunks_mut::<64>().0.iter_mut().zip(src.as_chunks::<64>().0) {
+    let d = load(dst);
+    let s = load(src);
     let sl = div255_round(_mm512_mullo_epi16(lo(s), opacity));
     let sh = div255_round(_mm512_mullo_epi16(hi(s), opacity));
-    store(dst.as_mut_ptr(), pack(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
+    store(dst, pack(alpha_over8(lo(d), sl), alpha_over8(hi(d), sh)));
   }
 }
 
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn alpha_multiply_avx512(dst: &mut [u8], factors: &[u8]) {
-  for (dst, factors) in dst.chunks_exact_mut(64).zip(factors.chunks_exact(64)) {
-    let d = load(dst.as_ptr());
-    let f = load(factors.as_ptr());
+  for (dst, factors) in dst.as_chunks_mut::<64>().0.iter_mut().zip(factors.as_chunks::<64>().0) {
+    let d = load(dst);
+    let f = load(factors);
     let l = div255_round(_mm512_mullo_epi16(lo(d), lo(f)));
     let h = div255_round(_mm512_mullo_epi16(hi(d), hi(f)));
-    store(dst.as_mut_ptr(), pack(l, h));
+    store(dst, pack(l, h));
   }
 }
 
@@ -168,9 +180,9 @@ pub(super) fn alpha_multiply_avx512(dst: &mut [u8], factors: &[u8]) {
 pub(super) fn alpha_matte_avx512(dst: &mut [u8], src: &[u8], opacity: u8, inverted: bool) {
   let opacity = _mm512_set1_epi16(i16::from(opacity));
   let full = _mm512_set1_epi16(255);
-  for (dst, src) in dst.chunks_exact_mut(64).zip(src.chunks_exact(64)) {
-    let d = load(dst.as_ptr());
-    let s = load(src.as_ptr());
+  for (dst, src) in dst.as_chunks_mut::<64>().0.iter_mut().zip(src.as_chunks::<64>().0) {
+    let d = load(dst);
+    let s = load(src);
     let mut fl = div255_round(_mm512_mullo_epi16(lo(s), opacity));
     let mut fh = div255_round(_mm512_mullo_epi16(hi(s), opacity));
     if inverted {
@@ -179,7 +191,7 @@ pub(super) fn alpha_matte_avx512(dst: &mut [u8], src: &[u8], opacity: u8, invert
     }
     let l = div255_round(_mm512_mullo_epi16(lo(d), fl));
     let h = div255_round(_mm512_mullo_epi16(hi(d), fh));
-    store(dst.as_mut_ptr(), pack(l, h));
+    store(dst, pack(l, h));
   }
 }
 
@@ -187,9 +199,9 @@ pub(super) fn alpha_matte_avx512(dst: &mut [u8], src: &[u8], opacity: u8, invert
 pub(super) fn alpha_mask_combine_avx512(dst: &mut [u8], src: &[u8], mode: u8, inverted: bool, opacity: u8) {
   let opacity = _mm512_set1_epi16(i16::from(opacity));
   let full = _mm512_set1_epi16(255);
-  for (dst, src) in dst.chunks_exact_mut(64).zip(src.chunks_exact(64)) {
-    let d = load(dst.as_ptr());
-    let s = load(src.as_ptr());
+  for (dst, src) in dst.as_chunks_mut::<64>().0.iter_mut().zip(src.as_chunks::<64>().0) {
+    let d = load(dst);
+    let s = load(src);
     let (dl, dh) = (lo(d), hi(d));
     let (mut sl, mut sh) = (lo(s), hi(s));
     if inverted {
@@ -205,7 +217,7 @@ pub(super) fn alpha_mask_combine_avx512(dst: &mut [u8], src: &[u8], mode: u8, in
         _ => _mm512_add_epi16(contribution, div255_round(_mm512_mullo_epi16(_mm512_sub_epi16(full, contribution), old))),
       }
     };
-    store(dst.as_mut_ptr(), pack(combine(dl, cl), combine(dh, ch)));
+    store(dst, pack(combine(dl, cl), combine(dh, ch)));
   }
 }
 
@@ -217,8 +229,8 @@ pub(super) fn alpha_mask_combine_avx512(dst: &mut [u8], src: &[u8], mode: u8, in
 pub(super) fn apply_matte_alpha_avx512(dst: &mut [u32], src: &[u32], source_opacity: u8, inverted: bool) {
   let opacity = _mm512_set1_epi16(i16::from(source_opacity));
   let full = _mm512_set1_epi16(255);
-  for (dpx, spx) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    let s = load(spx.as_ptr().cast());
+  for (dpx, spx) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let s = load_px(spx);
     let mut fl = div255_round(_mm512_mullo_epi16(splat_alpha(lo(s)), opacity));
     let mut fh = div255_round(_mm512_mullo_epi16(splat_alpha(hi(s)), opacity));
     if inverted {
@@ -228,10 +240,10 @@ pub(super) fn apply_matte_alpha_avx512(dst: &mut [u32], src: &[u32], source_opac
     if _mm512_cmpeq_epi16_mask(fl, full) == 0xFFFFFFFF && _mm512_cmpeq_epi16_mask(fh, full) == 0xFFFFFFFF {
       continue;
     }
-    let d = load(dpx.as_ptr().cast());
+    let d = load_px(dpx);
     let l = div255_round(_mm512_mullo_epi16(lo(d), fl));
     let h = div255_round(_mm512_mullo_epi16(hi(d), fh));
-    store(dpx.as_mut_ptr().cast(), pack(l, h));
+    store_px(dpx, pack(l, h));
   }
 }
 
@@ -244,7 +256,7 @@ pub(super) fn fill_span_solid_avx512(dst: &mut [u32], cov: &[u8], sr: u32, sg: u
   let src_pat = pat4(sr as i16, sg as i16, sb as i16, 255);
   let sa_w = _mm512_set1_epi16(sa as i16);
   let full = _mm512_set1_epi16(255);
-  for (dpx, cpx) in dst.chunks_exact_mut(16).zip(cov.chunks_exact(16)) {
+  for (dpx, cpx) in dst.as_chunks_mut::<16>().0.iter_mut().zip(cov.as_chunks::<16>().0) {
     // rep4 without pshufb: byte-double then word-double.
     let c0 = _mm_cvtsi32_si128(u32::from_le_bytes(cpx[0..4].try_into().unwrap_or([0; 4])) as i32);
     let crep0 = _mm_unpacklo_epi16(_mm_unpacklo_epi8(c0, c0), _mm_unpacklo_epi8(c0, c0));
@@ -261,8 +273,8 @@ pub(super) fn fill_span_solid_avx512(dst: &mut [u32], cov: &[u8], sr: u32, sg: u
     let s_h = div255_round(_mm512_mullo_epi16(src_pat, cl_h));
     let inv_l = _mm512_sub_epi16(full, cl_l);
     let inv_h = _mm512_sub_epi16(full, cl_h);
-    let d = load(dpx.as_ptr().cast());
-    store(dpx.as_mut_ptr().cast(), pack(over(lo(d), s_l, inv_l), over(hi(d), s_h, inv_h)));
+    let d = load_px(dpx);
+    store_px(dpx, pack(over(lo(d), s_l, inv_l), over(hi(d), s_h, inv_h)));
   }
 }
 
@@ -270,9 +282,9 @@ pub(super) fn fill_span_solid_avx512(dst: &mut [u32], cov: &[u8], sr: u32, sg: u
 pub(super) fn fill_span_uniform_avx512(dst: &mut [u32], ca: u32, s_r: u32, s_g: u32, s_b: u32) {
   let s = pat4(s_r as i16, s_g as i16, s_b as i16, ca as i16);
   let inv = _mm512_set1_epi16(255 - ca as i16);
-  for dpx in dst.chunks_exact_mut(16) {
-    let d = load(dpx.as_ptr().cast());
-    store(dpx.as_mut_ptr().cast(), pack(over(lo(d), s, inv), over(hi(d), s, inv)));
+  for dpx in dst.as_chunks_mut::<16>().0.iter_mut() {
+    let d = load_px(dpx);
+    store_px(dpx, pack(over(lo(d), s, inv), over(hi(d), s, inv)));
   }
 }
 
@@ -281,9 +293,9 @@ pub(super) fn composite_over_avx512(dst: &mut [u32], src: &[u32], k: u32) {
   let kq = _mm512_set1_epi16(k as i16);
   let full = _mm512_set1_epi16(255);
   let zero = _mm512_setzero_si512();
-  for (dpx, spx) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    let d = load(dpx.as_ptr().cast());
-    let s = load(spx.as_ptr().cast());
+  for (dpx, spx) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let d = load_px(dpx);
+    let s = load_px(spx);
     // All 16 source pixels fully transparent: skip the round trip (matches the
     // scalar `if s == 0`). `_mm512_cmpeq_epi32_mask` gives a 16-bit mask.
     if _mm512_cmpeq_epi32_mask(s, zero) == 0xFFFF {
@@ -294,7 +306,7 @@ pub(super) fn composite_over_avx512(dst: &mut [u32], src: &[u32], k: u32) {
     let sh = div255_round(_mm512_mullo_epi16(s_hi, kq));
     let inv_l = _mm512_sub_epi16(full, div255_round(_mm512_mullo_epi16(splat_alpha(s_lo), kq)));
     let inv_h = _mm512_sub_epi16(full, div255_round(_mm512_mullo_epi16(splat_alpha(s_hi), kq)));
-    store(dpx.as_mut_ptr().cast(), pack(over(lo(d), sl, inv_l), over(hi(d), sh, inv_h)));
+    store_px(dpx, pack(over(lo(d), sl, inv_l), over(hi(d), sh, inv_h)));
   }
 }
 
@@ -368,22 +380,22 @@ fn lut_gather(lut: &[u32], idx: __m512i) -> __m512i {
 
 #[inline]
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
-fn lut_store(chunk: &mut [u32], lut: &[u32], idx: __m512i) {
-  store(chunk.as_mut_ptr().cast(), lut_gather(lut, idx));
+fn lut_store(chunk: &mut [u32; 16], lut: &[u32], idx: __m512i) {
+  store_px(chunk, lut_gather(lut, idx));
 }
 
 #[inline]
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
-fn lut_blend_over_k255(dpx: &mut [u32], lut: &[u32], idx: __m512i) {
+fn lut_blend_over_k255(dpx: &mut [u32; 16], lut: &[u32], idx: __m512i) {
   // Source and destination are premultiplied RGBA bytes. k=255 means source
   // channels pass through unchanged.
   let full = _mm512_set1_epi16(255);
-  let d = load(dpx.as_ptr().cast());
+  let d = load_px(dpx);
   let s = lut_gather(lut, idx);
   let (s_lo, s_hi) = (lo(s), hi(s));
   let inv_l = _mm512_sub_epi16(full, splat_alpha(s_lo));
   let inv_h = _mm512_sub_epi16(full, splat_alpha(s_hi));
-  store(dpx.as_mut_ptr().cast(), pack(over(lo(d), s_lo, inv_l), over(hi(d), s_hi, inv_h)));
+  store_px(dpx, pack(over(lo(d), s_lo, inv_l), over(hi(d), s_hi, inv_h)));
 }
 
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
@@ -394,7 +406,7 @@ pub(super) fn linear_lut_fill_avx512(out: &mut [u32], lut: &[u32], row_base: f32
   let sixteen = _mm512_set1_ps(16.0);
   let inf = _mm512_set1_ps(f32::INFINITY);
   let scalev = _mm512_set1_ps(scale);
-  for chunk in out.chunks_exact_mut(16) {
+  for chunk in out.as_chunks_mut::<16>().0.iter_mut() {
     let t = _mm512_add_ps(t0v, _mm512_mul_ps(kf, dtv));
     let finite = _mm512_cmp_ps_mask::<_CMP_LT_OQ>(abs_ps(t), inf);
     lut_store(chunk, lut, lut_indices(t, finite, scalev));
@@ -410,7 +422,7 @@ pub(super) fn linear_lut_over_avx512(dst: &mut [u32], lut: &[u32], row_base: f32
   let sixteen = _mm512_set1_ps(16.0);
   let inf = _mm512_set1_ps(f32::INFINITY);
   let scalev = _mm512_set1_ps(scale);
-  for chunk in dst.chunks_exact_mut(16) {
+  for chunk in dst.as_chunks_mut::<16>().0.iter_mut() {
     let t = _mm512_add_ps(t0v, _mm512_mul_ps(kf, dtv));
     let finite = _mm512_cmp_ps_mask::<_CMP_LT_OQ>(abs_ps(t), inf);
     lut_blend_over_k255(chunk, lut, lut_indices(t, finite, scalev));
@@ -429,7 +441,7 @@ pub(super) fn radial_lut_fill_avx512(out: &mut [u32], lut: &[u32], dd0x: f32, dd
   let sixteen = _mm512_set1_ps(16.0);
   let inf = _mm512_set1_ps(f32::INFINITY);
   let scalev = _mm512_set1_ps(scale);
-  for chunk in out.chunks_exact_mut(16) {
+  for chunk in out.as_chunks_mut::<16>().0.iter_mut() {
     let ddx = _mm512_add_ps(ddx0v, _mm512_mul_ps(kf, dav));
     let ddy = _mm512_add_ps(ddy0v, _mm512_mul_ps(kf, dbv));
     let gg = _mm512_add_ps(_mm512_mul_ps(ddx, ddx), _mm512_mul_ps(ddy, ddy));
@@ -450,7 +462,7 @@ pub(super) fn radial_lut_over_avx512(dst: &mut [u32], lut: &[u32], dd0x: f32, dd
   let sixteen = _mm512_set1_ps(16.0);
   let inf = _mm512_set1_ps(f32::INFINITY);
   let scalev = _mm512_set1_ps(scale);
-  for chunk in dst.chunks_exact_mut(16) {
+  for chunk in dst.as_chunks_mut::<16>().0.iter_mut() {
     let ddx = _mm512_add_ps(ddx0v, _mm512_mul_ps(kf, dav));
     let ddy = _mm512_add_ps(ddy0v, _mm512_mul_ps(kf, dbv));
     let gg = _mm512_add_ps(_mm512_mul_ps(ddx, ddx), _mm512_mul_ps(ddy, ddy));
@@ -475,7 +487,7 @@ pub(super) fn focal_lut_fill_avx512(out: &mut [u32], lut: &[u32], g0x: f32, g0y:
   let zero = _mm512_setzero_ps();
   let inf = _mm512_set1_ps(f32::INFINITY);
   let scalev = _mm512_set1_ps(scale);
-  for chunk in out.chunks_exact_mut(16) {
+  for chunk in out.as_chunks_mut::<16>().0.iter_mut() {
     let b = _mm512_add_ps(b0v, _mm512_mul_ps(kf, dbv));
     let det = _mm512_add_ps(d0v, _mm512_mul_ps(kf, _mm512_add_ps(d1v, _mm512_mul_ps(kf, d2v))));
     let sq = _mm512_sqrt_ps(det);
@@ -500,7 +512,7 @@ pub(super) fn focal_lut_over_avx512(dst: &mut [u32], lut: &[u32], g0x: f32, g0y:
   let zero = _mm512_setzero_ps();
   let inf = _mm512_set1_ps(f32::INFINITY);
   let scalev = _mm512_set1_ps(scale);
-  for chunk in dst.chunks_exact_mut(16) {
+  for chunk in dst.as_chunks_mut::<16>().0.iter_mut() {
     let b = _mm512_add_ps(b0v, _mm512_mul_ps(kf, dbv));
     let det = _mm512_add_ps(d0v, _mm512_mul_ps(kf, _mm512_add_ps(d1v, _mm512_mul_ps(kf, d2v))));
     let sq = _mm512_sqrt_ps(det);
@@ -522,17 +534,13 @@ pub(super) fn focal_lut_over_avx512(dst: &mut [u32], lut: &[u32], g0x: f32, g0y:
 #[target_feature(enable = "avx2,avx512f,avx512bw,avx512dq,avx512vl")]
 pub(super) fn fill_span_opaque_avx512(dst: &mut [u32], cov: &[u8], color: u32) {
   let colorv = _mm512_set1_epi32(color as i32);
-  for (dpx, cpx) in dst.chunks_exact_mut(16).zip(cov.chunks_exact(16)) {
+  for (dpx, cpx) in dst.as_chunks_mut::<16>().0.iter_mut().zip(cov.as_chunks::<16>().0) {
     // Reads the chunk as one u128: exactly the 16 bytes this iteration owns.
     // A 512-bit load pulls in the next 48 as well, running past the slice on
     // the final chunk and demanding all 64 be 255.
-    let all255 = u128::from_le_bytes(cpx.try_into().unwrap_or([0; 16])) == u128::MAX;
+    let all255 = u128::from_le_bytes(*cpx) == u128::MAX;
     if all255 {
-      // SAFETY: `dpx` is a whole chunk, 64 writable bytes; the store needs no alignment.
-      #[allow(unsafe_code)]
-      unsafe {
-        _mm512_storeu_si512(dpx.as_mut_ptr().cast(), colorv)
-      }
+      store_px(dpx, colorv);
     } else {
       super::fill_span_solid_scalar(dpx, cpx, (color >> 0) & 0xff, (color >> 8) & 0xff, (color >> 16) & 0xff, 255);
     }

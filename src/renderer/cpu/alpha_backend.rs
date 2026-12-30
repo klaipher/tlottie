@@ -1,5 +1,7 @@
 //! Direct Alpha8 rendering backend.
 
+#![forbid(unsafe_code)]
+
 use crate::model::FillRule;
 use crate::renderer::frame::{Composite, FrameRenderer, Geometry, GradientKind, GradientPaint, Paint, Rule};
 use alloc::vec::Vec;

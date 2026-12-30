@@ -1,5 +1,7 @@
 //! Shared vector geometry and renderer-neutral evaluated-frame operations.
 
+#![forbid(unsafe_code)]
+
 pub(crate) mod budget;
 pub(crate) mod geometry;
 pub(crate) mod renderer;
