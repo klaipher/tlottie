@@ -4,8 +4,38 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Annotations for importers and checkers (Swift's safe interop, clang's
+   analyses): which pointers may be NULL, which length bounds each, and that no
+   pointer is kept after the call. Empty for other compilers. */
+#ifdef __clang__
+#if __has_feature(nullability)
+#define TLOTTIE_NULLABLE _Nullable
+#endif
+#if __has_attribute(noescape)
+#define TLOTTIE_NOESCAPE __attribute__((__noescape__))
+#endif
+#if __has_feature(bounds_attributes) || __has_feature(bounds_safety_attributes)
+#define TLOTTIE_COUNTED_BY_OR_NULL(n) __attribute__((__counted_by_or_null__(n)))
+#define TLOTTIE_SIZED_BY_OR_NULL(n) __attribute__((__sized_by_or_null__(n)))
+#endif
+#endif
+#ifndef TLOTTIE_NULLABLE
+#define TLOTTIE_NULLABLE
+#endif
+#ifndef TLOTTIE_NOESCAPE
+#define TLOTTIE_NOESCAPE
+#endif
+#ifndef TLOTTIE_COUNTED_BY_OR_NULL
+#define TLOTTIE_COUNTED_BY_OR_NULL(n)
+#define TLOTTIE_SIZED_BY_OR_NULL(n)
+#endif
+
 #ifdef __cplusplus
 extern "C" {
+#endif
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wnullability-extension" /* for -pedantic builds */
 #endif
 
 /* One instance is for one thread at a time: rendering changes it. Different instances are independent. */
@@ -21,7 +51,7 @@ enum TlottieFitzModifier {
 };
 
 typedef struct TLottieLayerColorReplacement {
-  const uint8_t *layer_name_prefix;
+  const uint8_t * TLOTTIE_COUNTED_BY_OR_NULL(layer_name_prefix_len) TLOTTIE_NULLABLE layer_name_prefix;
   size_t layer_name_prefix_len;
   /* Straight-alpha 0xAARRGGBB. */
   uint32_t color;
@@ -54,7 +84,9 @@ enum TlottieStatus {
 };
 
 /* Parses JSON and creates a CPU renderer. Returns NULL on failure. */
-TLottieInstance *tlottie_new(const uint8_t *json_ptr, size_t json_len);
+TLottieInstance * TLOTTIE_NULLABLE tlottie_new(
+    const uint8_t * TLOTTIE_SIZED_BY_OR_NULL(json_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE json_ptr,
+    size_t json_len);
 
 /*
  * Like tlottie_new, with parse-time customization. Layer prefixes do not
@@ -64,23 +96,23 @@ TLottieInstance *tlottie_new(const uint8_t *json_ptr, size_t json_len);
  * channel_order is one of TLOTTIE_CHANNEL_*. Color replacements are always
  * given as 0xAARRGGBB, whichever order is selected.
  */
-TLottieInstance *tlottie_new_with_options(
-    const uint8_t *json_ptr,
+TLottieInstance * TLOTTIE_NULLABLE tlottie_new_with_options(
+    const uint8_t * TLOTTIE_SIZED_BY_OR_NULL(json_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE json_ptr,
     size_t json_len,
     uint32_t fitz_modifier,
-    const TLottieLayerColorReplacement *replacements,
+    const TLottieLayerColorReplacement * TLOTTIE_COUNTED_BY_OR_NULL(replacements_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE replacements,
     size_t replacements_len,
-    const TLottieColorReplacement *color_replacements,
+    const TLottieColorReplacement * TLOTTIE_COUNTED_BY_OR_NULL(color_replacements_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE color_replacements,
     size_t color_replacements_len,
     uint32_t channel_order);
 
 /* NULL is accepted. Other pointers must have come from tlottie_new. */
-void tlottie_drop(TLottieInstance *renderer);
+void tlottie_drop(TLottieInstance * TLOTTIE_NULLABLE renderer);
 
-uint32_t tlottie_width(const TLottieInstance *renderer);
-uint32_t tlottie_height(const TLottieInstance *renderer);
-float tlottie_frame_rate(const TLottieInstance *renderer);
-uint32_t tlottie_frame_count(const TLottieInstance *renderer);
+uint32_t tlottie_width(const TLottieInstance * TLOTTIE_NULLABLE renderer);
+uint32_t tlottie_height(const TLottieInstance * TLOTTIE_NULLABLE renderer);
+float tlottie_frame_rate(const TLottieInstance * TLOTTIE_NULLABLE renderer);
+uint32_t tlottie_frame_count(const TLottieInstance * TLOTTIE_NULLABLE renderer);
 
 /*
  * Renders width * height premultiplied RGBA8 pixels into out. Each word is
@@ -89,11 +121,11 @@ uint32_t tlottie_frame_count(const TLottieInstance *renderer);
  * entry point clears out before rendering.
  */
 int32_t tlottie_render(
-    TLottieInstance *renderer,
+    TLottieInstance * TLOTTIE_NULLABLE renderer,
     float frame,
     uint32_t width,
     uint32_t height,
-    uint32_t *out,
+    uint32_t * TLOTTIE_COUNTED_BY_OR_NULL(out_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE out,
     size_t out_len,
     uint32_t antialias);
 
@@ -105,11 +137,11 @@ int32_t tlottie_render(
  * premultiplied pixels.
  */
 int32_t tlottie_render_with_options(
-    TLottieInstance *renderer,
+    TLottieInstance * TLOTTIE_NULLABLE renderer,
     float frame,
     uint32_t width,
     uint32_t height,
-    uint32_t *out,
+    uint32_t * TLOTTIE_COUNTED_BY_OR_NULL(out_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE out,
     size_t out_len,
     uint32_t antialias,
     float curve_tolerance,
@@ -121,26 +153,29 @@ int32_t tlottie_render_with_options(
  * performed.
  */
 int32_t tlottie_render_alpha8(
-    TLottieInstance *renderer,
+    TLottieInstance * TLOTTIE_NULLABLE renderer,
     float frame,
     uint32_t width,
     uint32_t height,
-    uint8_t *out,
+    uint8_t * TLOTTIE_COUNTED_BY_OR_NULL(out_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE out,
     size_t out_len,
     uint32_t antialias);
 
 /* Nonzero clear resets out first; zero composites over existing alpha. */
 int32_t tlottie_render_alpha8_with_options(
-    TLottieInstance *renderer,
+    TLottieInstance * TLOTTIE_NULLABLE renderer,
     float frame,
     uint32_t width,
     uint32_t height,
-    uint8_t *out,
+    uint8_t * TLOTTIE_COUNTED_BY_OR_NULL(out_len) TLOTTIE_NULLABLE TLOTTIE_NOESCAPE out,
     size_t out_len,
     uint32_t antialias,
     float curve_tolerance,
     uint32_t clear);
 
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 #ifdef __cplusplus
 }
 #endif
