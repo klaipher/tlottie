@@ -3,10 +3,70 @@
 //! stays <= 65407.
 
 use core::arch::aarch64::{
-  float32x4_t, uint16x8_t, uint32x4_t, uint8x16_t, uint8x8x4_t, vabsq_f32, vaddq_f32, vaddq_u16, vandq_u32, vbslq_u32, vceqq_u16, vcgeq_f32, vcltq_f32, vcombine_u8, vcvtq_u32_f32, vdupq_n_f32,
+  float32x4_t, uint16x8_t, uint32x4_t, uint8x16_t, uint8x8_t, uint8x8x4_t, vabsq_f32, vaddq_f32, vaddq_u16, vandq_u32, vbslq_u32, vceqq_u16, vcgeq_f32, vcltq_f32, vcombine_u8, vcvtq_u32_f32, vdupq_n_f32,
   vdupq_n_u16, vdupq_n_u32, vget_high_u8, vget_low_u8, vgetq_lane_u32, vld1_u8, vld1q_f32, vld1q_u8, vld4_u8, vmaxq_f32, vmaxq_u16, vminq_f32, vminq_u16, vminv_u8, vminvq_u16, vmovl_u8, vmovn_u16,
   vmulq_f32, vmulq_u16, vnegq_f32, vshrq_n_u16, vsqrtq_f32, vst1q_u32, vst1q_u8, vst4_u8, vsubq_f32, vsubq_u16,
 };
+
+// The only loads and stores through pointers in this module: each takes an array whose type is the length the
+// intrinsic reads or writes, so a caller cannot get it wrong.
+
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn load_u8x16(v: &[u8; 16]) -> uint8x16_t {
+  // SAFETY: 16 readable bytes; the load needs no alignment.
+  unsafe { vld1q_u8(v.as_ptr()) }
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn store_u8x16(v: &mut [u8; 16], x: uint8x16_t) {
+  // SAFETY: 16 writable bytes; the store needs no alignment.
+  unsafe { vst1q_u8(v.as_mut_ptr(), x) }
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn load_u8x8(v: &[u8; 8]) -> uint8x8_t {
+  // SAFETY: 8 readable bytes; the load needs no alignment.
+  unsafe { vld1_u8(v.as_ptr()) }
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn load_f32x4(v: &[f32; 4]) -> float32x4_t {
+  // SAFETY: 4 readable floats.
+  unsafe { vld1q_f32(v.as_ptr()) }
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn store_u32x4(v: &mut [u32; 4], x: uint32x4_t) {
+  // SAFETY: 4 writable words.
+  unsafe { vst1q_u32(v.as_mut_ptr(), x) }
+}
+
+/// 8 pixels as their 4 byte planes.
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn load_px8(v: &[u32; 8]) -> uint8x8x4_t {
+  // SAFETY: 32 readable bytes; the load needs no alignment beyond a byte.
+  unsafe { vld4_u8(v.as_ptr().cast::<u8>()) }
+}
+
+#[inline]
+#[target_feature(enable = "neon")]
+#[allow(unsafe_code)]
+fn store_px8(v: &mut [u32; 8], x: uint8x8x4_t) {
+  // SAFETY: 32 writable bytes; the store needs no alignment beyond a byte.
+  unsafe { vst4_u8(v.as_mut_ptr().cast::<u8>(), x) }
+}
 
 /// Exact `(n + 127) / 255` on u16 lanes (n <= 65025).
 #[inline]
@@ -38,79 +98,59 @@ fn alpha_over8(dst: uint16x8_t, source: uint16x8_t) -> uint16x8_t {
 #[target_feature(enable = "neon")]
 pub(super) fn alpha_blend_solid_neon(dst: &mut [u8], coverage: &[u8], alpha: u8) {
   let alpha = vdupq_n_u16(u16::from(alpha));
-  for (dst, coverage) in dst.chunks_exact_mut(16).zip(coverage.chunks_exact(16)) {
-    #[allow(unsafe_code)]
-    let (d, c) = unsafe { (vld1q_u8(dst.as_ptr()), vld1q_u8(coverage.as_ptr())) };
+  for (dst, coverage) in dst.as_chunks_mut::<16>().0.iter_mut().zip(coverage.as_chunks::<16>().0) {
+    let (d, c) = (load_u8x16(dst), load_u8x16(coverage));
     let (dl, dh) = alpha_unpack(d);
     let (cl, ch) = alpha_unpack(c);
     let sl = div255_round(vmulq_u16(cl, alpha));
     let sh = div255_round(vmulq_u16(ch, alpha));
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(alpha_over8(dl, sl), alpha_over8(dh, sh)))
-    };
+    store_u8x16(dst, alpha_pack(alpha_over8(dl, sl), alpha_over8(dh, sh)));
   }
 }
 
 #[target_feature(enable = "neon")]
 pub(super) fn alpha_blend_product_neon(dst: &mut [u8], lhs: &[u8], rhs: &[u8]) {
-  for ((dst, lhs), rhs) in dst.chunks_exact_mut(16).zip(lhs.chunks_exact(16)).zip(rhs.chunks_exact(16)) {
-    #[allow(unsafe_code)]
-    let (d, l, r) = unsafe { (vld1q_u8(dst.as_ptr()), vld1q_u8(lhs.as_ptr()), vld1q_u8(rhs.as_ptr())) };
+  for ((dst, lhs), rhs) in dst.as_chunks_mut::<16>().0.iter_mut().zip(lhs.as_chunks::<16>().0).zip(rhs.as_chunks::<16>().0) {
+    let (d, l, r) = (load_u8x16(dst), load_u8x16(lhs), load_u8x16(rhs));
     let (dl, dh) = alpha_unpack(d);
     let (ll, lh) = alpha_unpack(l);
     let (rl, rh) = alpha_unpack(r);
     let sl = div255_round(vmulq_u16(ll, rl));
     let sh = div255_round(vmulq_u16(lh, rh));
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(alpha_over8(dl, sl), alpha_over8(dh, sh)))
-    };
+    store_u8x16(dst, alpha_pack(alpha_over8(dl, sl), alpha_over8(dh, sh)));
   }
 }
 
 #[target_feature(enable = "neon")]
 pub(super) fn alpha_blend_uniform_neon(dst: &mut [u8], source: u8) {
   let source = vdupq_n_u16(u16::from(source));
-  for dst in dst.chunks_exact_mut(16) {
-    #[allow(unsafe_code)]
-    let d = unsafe { vld1q_u8(dst.as_ptr()) };
+  for dst in dst.as_chunks_mut::<16>().0 {
+    let d = load_u8x16(dst);
     let (dl, dh) = alpha_unpack(d);
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(alpha_over8(dl, source), alpha_over8(dh, source)))
-    };
+    store_u8x16(dst, alpha_pack(alpha_over8(dl, source), alpha_over8(dh, source)));
   }
 }
 
 #[target_feature(enable = "neon")]
 pub(super) fn alpha_composite_over_neon(dst: &mut [u8], src: &[u8], opacity: u8) {
   let opacity = vdupq_n_u16(u16::from(opacity));
-  for (dst, src) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    #[allow(unsafe_code)]
-    let (d, s) = unsafe { (vld1q_u8(dst.as_ptr()), vld1q_u8(src.as_ptr())) };
+  for (dst, src) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let (d, s) = (load_u8x16(dst), load_u8x16(src));
     let (dl, dh) = alpha_unpack(d);
     let (sl, sh) = alpha_unpack(s);
     let sl = div255_round(vmulq_u16(sl, opacity));
     let sh = div255_round(vmulq_u16(sh, opacity));
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(alpha_over8(dl, sl), alpha_over8(dh, sh)))
-    };
+    store_u8x16(dst, alpha_pack(alpha_over8(dl, sl), alpha_over8(dh, sh)));
   }
 }
 
 #[target_feature(enable = "neon")]
 pub(super) fn alpha_multiply_neon(dst: &mut [u8], factors: &[u8]) {
-  for (dst, factors) in dst.chunks_exact_mut(16).zip(factors.chunks_exact(16)) {
-    #[allow(unsafe_code)]
-    let (d, f) = unsafe { (vld1q_u8(dst.as_ptr()), vld1q_u8(factors.as_ptr())) };
+  for (dst, factors) in dst.as_chunks_mut::<16>().0.iter_mut().zip(factors.as_chunks::<16>().0) {
+    let (d, f) = (load_u8x16(dst), load_u8x16(factors));
     let (dl, dh) = alpha_unpack(d);
     let (fl, fh) = alpha_unpack(f);
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(div255_round(vmulq_u16(dl, fl)), div255_round(vmulq_u16(dh, fh))))
-    };
+    store_u8x16(dst, alpha_pack(div255_round(vmulq_u16(dl, fl)), div255_round(vmulq_u16(dh, fh))));
   }
 }
 
@@ -118,9 +158,8 @@ pub(super) fn alpha_multiply_neon(dst: &mut [u8], factors: &[u8]) {
 pub(super) fn alpha_matte_neon(dst: &mut [u8], src: &[u8], opacity: u8, inverted: bool) {
   let opacity = vdupq_n_u16(u16::from(opacity));
   let full = vdupq_n_u16(255);
-  for (dst, src) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    #[allow(unsafe_code)]
-    let (d, s) = unsafe { (vld1q_u8(dst.as_ptr()), vld1q_u8(src.as_ptr())) };
+  for (dst, src) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let (d, s) = (load_u8x16(dst), load_u8x16(src));
     let (dl, dh) = alpha_unpack(d);
     let (sl, sh) = alpha_unpack(s);
     let mut fl = div255_round(vmulq_u16(sl, opacity));
@@ -129,10 +168,7 @@ pub(super) fn alpha_matte_neon(dst: &mut [u8], src: &[u8], opacity: u8, inverted
       fl = vsubq_u16(full, fl);
       fh = vsubq_u16(full, fh);
     }
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(div255_round(vmulq_u16(dl, fl)), div255_round(vmulq_u16(dh, fh))))
-    };
+    store_u8x16(dst, alpha_pack(div255_round(vmulq_u16(dl, fl)), div255_round(vmulq_u16(dh, fh))));
   }
 }
 
@@ -140,9 +176,8 @@ pub(super) fn alpha_matte_neon(dst: &mut [u8], src: &[u8], opacity: u8, inverted
 pub(super) fn alpha_mask_combine_neon(dst: &mut [u8], src: &[u8], mode: u8, inverted: bool, opacity: u8) {
   let opacity = vdupq_n_u16(u16::from(opacity));
   let full = vdupq_n_u16(255);
-  for (dst, src) in dst.chunks_exact_mut(16).zip(src.chunks_exact(16)) {
-    #[allow(unsafe_code)]
-    let (d, s) = unsafe { (vld1q_u8(dst.as_ptr()), vld1q_u8(src.as_ptr())) };
+  for (dst, src) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+    let (d, s) = (load_u8x16(dst), load_u8x16(src));
     let (dl, dh) = alpha_unpack(d);
     let (mut sl, mut sh) = alpha_unpack(s);
     if inverted {
@@ -157,10 +192,7 @@ pub(super) fn alpha_mask_combine_neon(dst: &mut [u8], src: &[u8], mode: u8, inve
       b'f' => vsubq_u16(vmaxq_u16(old, contribution), vminq_u16(old, contribution)),
       _ => vaddq_u16(contribution, div255_round(vmulq_u16(vsubq_u16(full, contribution), old))),
     };
-    #[allow(unsafe_code)]
-    unsafe {
-      vst1q_u8(dst.as_mut_ptr(), alpha_pack(combine(dl, cl), combine(dh, ch)))
-    };
+    store_u8x16(dst, alpha_pack(combine(dl, cl), combine(dh, ch)));
   }
 }
 
@@ -174,11 +206,9 @@ pub(super) fn alpha_mask_combine_neon(dst: &mut [u8], src: &[u8], mode: u8, inve
 #[target_feature(enable = "neon")]
 pub(super) fn radial_lut_fill_neon(out: &mut [u32], lut: &[u32], dd0x: f32, dd0y: f32, da: f32, db: f32, inv_r: f32, x_start: f32, scale: f32) {
   let lanes = [0.0f32, 1.0, 2.0, 3.0];
-  // SAFETY: `lanes` is a 16-byte readable array. `x_start` and the
-  // lane offsets are small exact integers (< 2^24), so `x_start+lane`
-  // is the exact absolute column, matching the scalar `(X as f32)`.
-  #[allow(unsafe_code)]
-  let kv = unsafe { vaddq_f32(vdupq_n_f32(x_start), vld1q_f32(lanes.as_ptr())) };
+  // `x_start` and the lane offsets are small exact integers (< 2^24), so `x_start+lane` is the exact absolute column,
+  // matching the scalar `(X as f32)`.
+  let kv = vaddq_f32(vdupq_n_f32(x_start), load_f32x4(&lanes));
   let dav = vdupq_n_f32(da);
   let dbv = vdupq_n_f32(db);
   let ddx0v = vdupq_n_f32(dd0x);
@@ -194,7 +224,7 @@ pub(super) fn radial_lut_fill_neon(out: &mut [u32], lut: &[u32], dd0x: f32, dd0y
   let zero = vdupq_n_f32(0.0);
   let one = vdupq_n_f32(1.0);
   let sentinel = vdupq_n_u32(u32::MAX);
-  for chunk in out.chunks_exact_mut(4) {
+  for chunk in out.as_chunks_mut::<4>().0 {
     let ddx = vaddq_f32(ddx0v, vmulq_f32(kf, dav));
     let ddy = vaddq_f32(ddy0v, vmulq_f32(kf, dbv));
     let gg = vaddq_f32(vmulq_f32(ddx, ddx), vmulq_f32(ddy, ddy));
@@ -211,12 +241,11 @@ pub(super) fn radial_lut_fill_neon(out: &mut [u32], lut: &[u32], dd0x: f32, dd0y
     let i2 = vgetq_lane_u32::<2>(idx) as usize;
     let i3 = vgetq_lane_u32::<3>(idx) as usize;
     // No NEON gather: 4 scalar LUT fetches (sentinel misses → 0).
-    if let [o0, o1, o2, o3] = chunk {
-      *o0 = lut.get(i0).copied().unwrap_or(0);
-      *o1 = lut.get(i1).copied().unwrap_or(0);
-      *o2 = lut.get(i2).copied().unwrap_or(0);
-      *o3 = lut.get(i3).copied().unwrap_or(0);
-    }
+    let [o0, o1, o2, o3] = chunk;
+    *o0 = lut.get(i0).copied().unwrap_or(0);
+    *o1 = lut.get(i1).copied().unwrap_or(0);
+    *o2 = lut.get(i2).copied().unwrap_or(0);
+    *o3 = lut.get(i3).copied().unwrap_or(0);
     kf = vaddq_f32(kf, four);
   }
 }
@@ -227,10 +256,9 @@ pub(super) fn radial_lut_fill_neon(out: &mut [u32], lut: &[u32], dd0x: f32, dd0y
 #[target_feature(enable = "neon")]
 pub(super) fn linear_lut_fill_neon(out: &mut [u32], lut: &[u32], row_base: f32, dt: f32, x_start: f32, scale: f32) {
   let lanes = [0.0f32, 1.0, 2.0, 3.0];
-  // SAFETY: `lanes` is a 16-byte readable array. `x_start + lane` are
-  // exact integer columns (< 2^24), matching the scalar `(X as f32)`.
-  #[allow(unsafe_code)]
-  let mut kf = unsafe { vaddq_f32(vdupq_n_f32(x_start), vld1q_f32(lanes.as_ptr())) };
+  // `x_start` and the lane offsets are small exact integers (< 2^24), so `x_start+lane` is the exact absolute column,
+  // matching the scalar `(X as f32)`.
+  let mut kf = vaddq_f32(vdupq_n_f32(x_start), load_f32x4(&lanes));
   let t0v = vdupq_n_f32(row_base);
   let dtv = vdupq_n_f32(dt);
   let four = vdupq_n_f32(4.0);
@@ -240,7 +268,7 @@ pub(super) fn linear_lut_fill_neon(out: &mut [u32], lut: &[u32], row_base: f32, 
   let scalev = vdupq_n_f32(scale);
   let inf = vdupq_n_f32(f32::INFINITY);
   let sentinel = vdupq_n_u32(u32::MAX);
-  for chunk in out.chunks_exact_mut(4) {
+  for chunk in out.as_chunks_mut::<4>().0 {
     let t = vaddq_f32(t0v, vmulq_f32(kf, dtv));
     let tc = vminq_f32(vmaxq_f32(t, zero), one);
     let idx = vcvtq_u32_f32(vaddq_f32(vmulq_f32(tc, scalev), half));
@@ -251,12 +279,11 @@ pub(super) fn linear_lut_fill_neon(out: &mut [u32], lut: &[u32], row_base: f32, 
     let i1 = vgetq_lane_u32::<1>(idx) as usize;
     let i2 = vgetq_lane_u32::<2>(idx) as usize;
     let i3 = vgetq_lane_u32::<3>(idx) as usize;
-    if let [o0, o1, o2, o3] = chunk {
-      *o0 = lut.get(i0).copied().unwrap_or(0);
-      *o1 = lut.get(i1).copied().unwrap_or(0);
-      *o2 = lut.get(i2).copied().unwrap_or(0);
-      *o3 = lut.get(i3).copied().unwrap_or(0);
-    }
+    let [o0, o1, o2, o3] = chunk;
+    *o0 = lut.get(i0).copied().unwrap_or(0);
+    *o1 = lut.get(i1).copied().unwrap_or(0);
+    *o2 = lut.get(i2).copied().unwrap_or(0);
+    *o3 = lut.get(i3).copied().unwrap_or(0);
     kf = vaddq_f32(kf, four);
   }
 }
@@ -267,10 +294,9 @@ pub(super) fn linear_lut_fill_neon(out: &mut [u32], lut: &[u32], row_base: f32, 
 #[target_feature(enable = "neon")]
 pub(super) fn focal_lut_fill_neon(out: &mut [u32], lut: &[u32], g0x: f32, g0y: f32, sa: f32, sb: f32, dx: f32, dy: f32, a: f32, inv2a: f32, r: f32, x_start: f32, scale: f32) {
   let lanes = [0.0f32, 1.0, 2.0, 3.0];
-  // SAFETY: `lanes` is a 16-byte readable array. `x_start + lane` are
-  // exact integer columns (< 2^24), matching the scalar `(X as f32)`.
-  #[allow(unsafe_code)]
-  let mut kf = unsafe { vaddq_f32(vdupq_n_f32(x_start), vld1q_f32(lanes.as_ptr())) };
+  // `x_start` and the lane offsets are small exact integers (< 2^24), so `x_start+lane` is the exact absolute column,
+  // matching the scalar `(X as f32)`.
+  let mut kf = vaddq_f32(vdupq_n_f32(x_start), load_f32x4(&lanes));
   let (b0, db, d0, d1, d2) = super::focal_row_coefficients(g0x, g0y, sa, sb, dx, dy, a);
   let (b0v, dbv) = (vdupq_n_f32(b0), vdupq_n_f32(db));
   let (d0v, d1v, d2v) = (vdupq_n_f32(d0), vdupq_n_f32(d1), vdupq_n_f32(d2));
@@ -283,7 +309,7 @@ pub(super) fn focal_lut_fill_neon(out: &mut [u32], lut: &[u32], g0x: f32, g0y: f
   let inf = vdupq_n_f32(f32::INFINITY);
   let scalev = vdupq_n_f32(scale);
   let sentinel = vdupq_n_u32(u32::MAX);
-  for chunk in out.chunks_exact_mut(4) {
+  for chunk in out.as_chunks_mut::<4>().0 {
     let b = vaddq_f32(b0v, vmulq_f32(kf, dbv));
     let det = vaddq_f32(d0v, vmulq_f32(kf, vaddq_f32(d1v, vmulq_f32(kf, d2v))));
     let sq = vsqrtq_f32(det);
@@ -297,12 +323,11 @@ pub(super) fn focal_lut_fill_neon(out: &mut [u32], lut: &[u32], g0x: f32, g0y: f
     let i1 = vgetq_lane_u32::<1>(idx) as usize;
     let i2 = vgetq_lane_u32::<2>(idx) as usize;
     let i3 = vgetq_lane_u32::<3>(idx) as usize;
-    if let [o0, o1, o2, o3] = chunk {
-      *o0 = lut.get(i0).copied().unwrap_or(0);
-      *o1 = lut.get(i1).copied().unwrap_or(0);
-      *o2 = lut.get(i2).copied().unwrap_or(0);
-      *o3 = lut.get(i3).copied().unwrap_or(0);
-    }
+    let [o0, o1, o2, o3] = chunk;
+    *o0 = lut.get(i0).copied().unwrap_or(0);
+    *o1 = lut.get(i1).copied().unwrap_or(0);
+    *o2 = lut.get(i2).copied().unwrap_or(0);
+    *o3 = lut.get(i3).copied().unwrap_or(0);
     kf = vaddq_f32(kf, four);
   }
 }
@@ -318,12 +343,8 @@ fn over(d: uint16x8_t, s: uint16x8_t, inv: uint16x8_t) -> uint16x8_t {
 pub(super) fn fill_span_solid_neon(dst: &mut [u32], cov: &[u8], sr: u32, sg: u32, sb: u32, sa: u32) {
   let (sr, sg, sb, sa) = (vdupq_n_u16(sr as u16), vdupq_n_u16(sg as u16), vdupq_n_u16(sb as u16), vdupq_n_u16(sa as u16));
   let full = vdupq_n_u16(255);
-  for (dpx, cpx) in dst.chunks_exact_mut(8).zip(cov.chunks_exact(8)) {
-    // SAFETY: chunks_exact guarantees exactly 8 u32 (32 bytes) at
-    // dpx and 8 bytes at cpx; vld4_u8/vld1_u8/vst4_u8 read/write
-    // exactly those spans.
-    #[allow(unsafe_code)]
-    let (planes, c) = unsafe { (vld4_u8(dpx.as_ptr().cast::<u8>()), vld1_u8(cpx.as_ptr())) };
+  for (dpx, cpx) in dst.as_chunks_mut::<8>().0.iter_mut().zip(cov.as_chunks::<8>().0) {
+    let (planes, c) = (load_px8(dpx), load_u8x8(cpx));
     let cw = vmovl_u8(c);
     let ca = div255_round(vmulq_u16(cw, sa));
     let s_r = div255_round(vmulq_u16(sr, ca));
@@ -340,26 +361,17 @@ pub(super) fn fill_span_solid_neon(dst: &mut [u32], cov: &[u8], sr: u32, sg: u32
       vmovn_u16(over(d_b, s_b, inv)),
       vmovn_u16(over(d_a, ca, inv)),
     );
-    // SAFETY: same 32-byte span as the load above.
-    #[allow(unsafe_code)]
-    unsafe {
-      vst4_u8(dpx.as_mut_ptr().cast::<u8>(), out)
-    };
+    store_px8(dpx, out);
   }
 }
 
 #[target_feature(enable = "neon")]
 pub(super) fn fill_span_opaque_neon(dst: &mut [u32], cov: &[u8], color: u32, sr: u32, sg: u32, sb: u32) {
   let color4 = vdupq_n_u32(color);
-  for (dpx, cpx) in dst.chunks_exact_mut(8).zip(cov.chunks_exact(8)) {
-    // SAFETY: both chunks have the exact sizes used by these loads/stores.
-    #[allow(unsafe_code)]
-    let c = unsafe { vld1_u8(cpx.as_ptr()) };
-    if vminv_u8(c) == 255 {
-      #[allow(unsafe_code)]
-      unsafe {
-        vst1q_u32(dpx.as_mut_ptr(), color4);
-        vst1q_u32(dpx.as_mut_ptr().add(4), color4);
+  for (dpx, cpx) in dst.as_chunks_mut::<8>().0.iter_mut().zip(cov.as_chunks::<8>().0) {
+    if vminv_u8(load_u8x8(cpx)) == 255 {
+      for half in dpx.as_chunks_mut::<4>().0 {
+        store_u32x4(half, color4);
       }
     } else {
       fill_span_solid_neon(dpx, cpx, sr, sg, sb, 255);
@@ -374,21 +386,15 @@ pub(super) fn fill_span_uniform_neon(dst: &mut [u32], ca: u32, s_r: u32, s_g: u3
   let sg = vdupq_n_u16(s_g as u16);
   let sb = vdupq_n_u16(s_b as u16);
   let inv = vsubq_u16(vdupq_n_u16(255), sa);
-  for dpx in dst.chunks_exact_mut(8) {
-    // SAFETY: chunks_exact guarantees exactly 8 u32 (32 bytes).
-    #[allow(unsafe_code)]
-    let planes = unsafe { vld4_u8(dpx.as_ptr().cast::<u8>()) };
+  for dpx in dst.as_chunks_mut::<8>().0 {
+    let planes = load_px8(dpx);
     let out = uint8x8x4_t(
       vmovn_u16(over(vmovl_u8(planes.0), sr, inv)),
       vmovn_u16(over(vmovl_u8(planes.1), sg, inv)),
       vmovn_u16(over(vmovl_u8(planes.2), sb, inv)),
       vmovn_u16(over(vmovl_u8(planes.3), sa, inv)),
     );
-    // SAFETY: same 32-byte span as the load above.
-    #[allow(unsafe_code)]
-    unsafe {
-      vst4_u8(dpx.as_mut_ptr().cast::<u8>(), out)
-    };
+    store_px8(dpx, out);
   }
 }
 
@@ -396,11 +402,8 @@ pub(super) fn fill_span_uniform_neon(dst: &mut [u32], ca: u32, s_r: u32, s_g: u3
 pub(super) fn composite_over_neon(dst: &mut [u32], src: &[u32], k: u32) {
   let kq = vdupq_n_u16(k as u16);
   let full = vdupq_n_u16(255);
-  for (dpx, spx) in dst.chunks_exact_mut(8).zip(src.chunks_exact(8)) {
-    // SAFETY: chunks_exact guarantees exactly 8 u32 (32 bytes) at
-    // both pointers.
-    #[allow(unsafe_code)]
-    let (d4, s4) = unsafe { (vld4_u8(dpx.as_ptr().cast::<u8>()), vld4_u8(spx.as_ptr().cast::<u8>())) };
+  for (dpx, spx) in dst.as_chunks_mut::<8>().0.iter_mut().zip(src.as_chunks::<8>().0) {
+    let (d4, s4) = (load_px8(dpx), load_px8(spx));
     let s_b = div255_round(vmulq_u16(vmovl_u8(s4.0), kq));
     let s_g = div255_round(vmulq_u16(vmovl_u8(s4.1), kq));
     let s_r = div255_round(vmulq_u16(vmovl_u8(s4.2), kq));
@@ -412,11 +415,7 @@ pub(super) fn composite_over_neon(dst: &mut [u32], src: &[u32], k: u32) {
       vmovn_u16(over(vmovl_u8(d4.2), s_r, inv)),
       vmovn_u16(over(vmovl_u8(d4.3), s_a, inv)),
     );
-    // SAFETY: same 32-byte span as the load above.
-    #[allow(unsafe_code)]
-    unsafe {
-      vst4_u8(dpx.as_mut_ptr().cast::<u8>(), out)
-    };
+    store_px8(dpx, out);
   }
 }
 
@@ -424,11 +423,8 @@ pub(super) fn composite_over_neon(dst: &mut [u32], src: &[u32], k: u32) {
 pub(super) fn apply_matte_alpha_neon(dst: &mut [u32], src: &[u32], source_opacity: u8, inverted: bool) {
   let opacity = vdupq_n_u16(u16::from(source_opacity));
   let full = vdupq_n_u16(255);
-  for (dpx, spx) in dst.chunks_exact_mut(8).zip(src.chunks_exact(8)) {
-    // SAFETY: chunks_exact guarantees exactly 8 u32 (32 bytes) at
-    // both pointers.
-    #[allow(unsafe_code)]
-    let s4 = unsafe { vld4_u8(spx.as_ptr().cast::<u8>()) };
+  for (dpx, spx) in dst.as_chunks_mut::<8>().0.iter_mut().zip(src.as_chunks::<8>().0) {
+    let s4 = load_px8(spx);
     let mut f = div255_round(vmulq_u16(vmovl_u8(s4.3), opacity));
     if inverted {
       f = vsubq_u16(full, f);
@@ -436,20 +432,14 @@ pub(super) fn apply_matte_alpha_neon(dst: &mut [u32], src: &[u32], source_opacit
     if vminvq_u16(vceqq_u16(f, full)) == 0xFFFF {
       continue;
     }
-    // SAFETY: chunks_exact guarantees exactly 8 u32 (32 bytes) at the pointer.
-    #[allow(unsafe_code)]
-    let d4 = unsafe { vld4_u8(dpx.as_ptr().cast::<u8>()) };
+    let d4 = load_px8(dpx);
     let out = uint8x8x4_t(
       vmovn_u16(div255_round(vmulq_u16(vmovl_u8(d4.0), f))),
       vmovn_u16(div255_round(vmulq_u16(vmovl_u8(d4.1), f))),
       vmovn_u16(div255_round(vmulq_u16(vmovl_u8(d4.2), f))),
       vmovn_u16(div255_round(vmulq_u16(vmovl_u8(d4.3), f))),
     );
-    // SAFETY: same 32-byte span as the load above.
-    #[allow(unsafe_code)]
-    unsafe {
-      vst4_u8(dpx.as_mut_ptr().cast::<u8>(), out)
-    };
+    store_px8(dpx, out);
   }
 }
 
@@ -477,11 +467,8 @@ fn gather4(lut: &[u32], idx: uint32x4_t, out: &mut [u32]) {
 /// pass through unscaled and the blended bytes are identical.
 #[inline]
 #[target_feature(enable = "neon")]
-fn blend8_over_k255(dpx: &mut [u32], src: &[u32; 8]) {
-  // SAFETY: dpx is a chunks_exact_mut(8) slice (32 bytes); src is 8
-  // u32 (32 bytes). vld4_u8/vst4_u8 read/write exactly those spans.
-  #[allow(unsafe_code)]
-  let (d4, s4) = unsafe { (vld4_u8(dpx.as_ptr().cast::<u8>()), vld4_u8(src.as_ptr().cast::<u8>())) };
+fn blend8_over_k255(dpx: &mut [u32; 8], src: &[u32; 8]) {
+  let (d4, s4) = (load_px8(dpx), load_px8(src));
   let s_b = vmovl_u8(s4.0);
   let s_g = vmovl_u8(s4.1);
   let s_r = vmovl_u8(s4.2);
@@ -493,11 +480,7 @@ fn blend8_over_k255(dpx: &mut [u32], src: &[u32; 8]) {
     vmovn_u16(over(vmovl_u8(d4.2), s_r, inv)),
     vmovn_u16(over(vmovl_u8(d4.3), s_a, inv)),
   );
-  // SAFETY: same 32-byte span as the load above.
-  #[allow(unsafe_code)]
-  unsafe {
-    vst4_u8(dpx.as_mut_ptr().cast::<u8>(), out)
-  };
+  store_px8(dpx, out);
 }
 
 /// FUSED linear generate+blend, 8 dst pixels per iteration: two 4-lane
@@ -530,10 +513,9 @@ fn linear_gather4(
 #[target_feature(enable = "neon")]
 pub(super) fn linear_lut_over_neon(dst: &mut [u32], lut: &[u32], row_base: f32, dt: f32, x_start: f32, scale: f32) {
   let lanes = [0.0f32, 1.0, 2.0, 3.0];
-  // SAFETY: `lanes` is a 16-byte readable array; `x_start + lane` are
-  // exact integer columns (< 2^24), matching the scalar `(X as f32)`.
-  #[allow(unsafe_code)]
-  let mut kf = unsafe { vaddq_f32(vdupq_n_f32(x_start), vld1q_f32(lanes.as_ptr())) };
+  // `x_start` and the lane offsets are small exact integers (< 2^24), so `x_start+lane` is the exact absolute column,
+  // matching the scalar `(X as f32)`.
+  let mut kf = vaddq_f32(vdupq_n_f32(x_start), load_f32x4(&lanes));
   let t0v = vdupq_n_f32(row_base);
   let dtv = vdupq_n_f32(dt);
   let four = vdupq_n_f32(4.0);
@@ -543,8 +525,8 @@ pub(super) fn linear_lut_over_neon(dst: &mut [u32], lut: &[u32], row_base: f32, 
   let scalev = vdupq_n_f32(scale);
   let inf = vdupq_n_f32(f32::INFINITY);
   let sentinel = vdupq_n_u32(u32::MAX);
-  let mut blocks = dst.chunks_exact_mut(16);
-  for dpx in &mut blocks {
+  let (blocks, tail) = dst.as_chunks_mut::<16>();
+  for dpx in blocks {
     let mut src0 = [0u32; 8];
     let mut src1 = [0u32; 8];
     linear_gather4(lut, kf, t0v, dtv, scalev, half, zero, one, inf, sentinel, &mut src0[..4]);
@@ -555,12 +537,12 @@ pub(super) fn linear_lut_over_neon(dst: &mut [u32], lut: &[u32], row_base: f32, 
     kf = vaddq_f32(kf, four);
     linear_gather4(lut, kf, t0v, dtv, scalev, half, zero, one, inf, sentinel, &mut src1[4..]);
     kf = vaddq_f32(kf, four);
-    let (dst0, dst1) = dpx.split_at_mut(8);
-    blend8_over_k255(dst0, &src0);
-    blend8_over_k255(dst1, &src1);
+    if let [dst0, dst1] = dpx.as_chunks_mut::<8>().0 {
+      blend8_over_k255(dst0, &src0);
+      blend8_over_k255(dst1, &src1);
+    }
   }
-  let tail = blocks.into_remainder();
-  if tail.len() == 8 {
+  if let Ok(tail) = <&mut [u32; 8]>::try_from(tail) {
     let mut src = [0u32; 8];
     linear_gather4(lut, kf, t0v, dtv, scalev, half, zero, one, inf, sentinel, &mut src[..4]);
     kf = vaddq_f32(kf, four);
@@ -575,10 +557,9 @@ pub(super) fn linear_lut_over_neon(dst: &mut [u32], lut: &[u32], row_base: f32, 
 #[target_feature(enable = "neon")]
 pub(super) fn radial_lut_over_neon(dst: &mut [u32], lut: &[u32], dd0x: f32, dd0y: f32, da: f32, db: f32, inv_r: f32, x_start: f32, scale: f32) {
   let lanes = [0.0f32, 1.0, 2.0, 3.0];
-  // SAFETY: `lanes` is a 16-byte readable array; `x_start + lane` are
-  // exact integer columns (< 2^24).
-  #[allow(unsafe_code)]
-  let mut kf = unsafe { vaddq_f32(vdupq_n_f32(x_start), vld1q_f32(lanes.as_ptr())) };
+  // `x_start` and the lane offsets are small exact integers (< 2^24), so `x_start+lane` is the exact absolute column,
+  // matching the scalar `(X as f32)`.
+  let mut kf = vaddq_f32(vdupq_n_f32(x_start), load_f32x4(&lanes));
   let dav = vdupq_n_f32(da);
   let dbv = vdupq_n_f32(db);
   let ddx0v = vdupq_n_f32(dd0x);
@@ -592,7 +573,7 @@ pub(super) fn radial_lut_over_neon(dst: &mut [u32], lut: &[u32], dd0x: f32, dd0y
   let inf = vdupq_n_f32(f32::INFINITY);
   let sentinel = vdupq_n_u32(u32::MAX);
   let mut src = [0u32; 8];
-  for dpx in dst.chunks_exact_mut(8) {
+  for dpx in dst.as_chunks_mut::<8>().0 {
     for h in 0..2 {
       let ddx = vaddq_f32(ddx0v, vmulq_f32(kf, dav));
       let ddy = vaddq_f32(ddy0v, vmulq_f32(kf, dbv));
@@ -617,10 +598,9 @@ pub(super) fn radial_lut_over_neon(dst: &mut [u32], lut: &[u32], dd0x: f32, dd0y
 #[target_feature(enable = "neon")]
 pub(super) fn focal_lut_over_neon(dst: &mut [u32], lut: &[u32], g0x: f32, g0y: f32, sa: f32, sb: f32, dx: f32, dy: f32, a: f32, inv2a: f32, r: f32, x_start: f32, scale: f32) {
   let lanes = [0.0f32, 1.0, 2.0, 3.0];
-  // SAFETY: `lanes` is a 16-byte readable array; `x_start + lane` are
-  // exact integer columns (< 2^24).
-  #[allow(unsafe_code)]
-  let mut kf = unsafe { vaddq_f32(vdupq_n_f32(x_start), vld1q_f32(lanes.as_ptr())) };
+  // `x_start` and the lane offsets are small exact integers (< 2^24), so `x_start+lane` is the exact absolute column,
+  // matching the scalar `(X as f32)`.
+  let mut kf = vaddq_f32(vdupq_n_f32(x_start), load_f32x4(&lanes));
   let (b0, db, d0, d1, d2) = super::focal_row_coefficients(g0x, g0y, sa, sb, dx, dy, a);
   let (b0v, dbv) = (vdupq_n_f32(b0), vdupq_n_f32(db));
   let (d0v, d1v, d2v) = (vdupq_n_f32(d0), vdupq_n_f32(d1), vdupq_n_f32(d2));
@@ -634,7 +614,7 @@ pub(super) fn focal_lut_over_neon(dst: &mut [u32], lut: &[u32], g0x: f32, g0y: f
   let scalev = vdupq_n_f32(scale);
   let sentinel = vdupq_n_u32(u32::MAX);
   let mut src = [0u32; 8];
-  for dpx in dst.chunks_exact_mut(8) {
+  for dpx in dst.as_chunks_mut::<8>().0 {
     for h in 0..2 {
       let b = vaddq_f32(b0v, vmulq_f32(kf, dbv));
       let det = vaddq_f32(d0v, vmulq_f32(kf, vaddq_f32(d1v, vmulq_f32(kf, d2v))));
