@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- 2026-12-30: unsafe code is linted in every target, tests and wasm bindings included (d40f44b, 8bd1d4e, 23393a3). No change
+  in output.
 - 2026-12-30: edition 2024 (the style edition stays 2021; `rustfmt` output is unchanged). `unsafe_code` is forbidden
   in the pure modules and integer arithmetic is denied in the composition readers, which now saturate or check; the
   renderer is not changed. One checked helper turns every (pointer, length) of the C and wasm interfaces into a slice.
