@@ -30,28 +30,36 @@ impl Rlottie {
         // all resolved functions and their animation have been released.
         let library = unsafe { Library::new(library_name) }
             .map_err(|error| format!("load {library_name}: {error}"))?;
+        // SAFETY: the symbol has this signature in the library's C header.
         let from_data = *unsafe { library.get::<FromData>(b"lottie_animation_from_data\0") }
             .map_err(|error| format!("resolve rlottie from_data: {error}"))?;
+        // SAFETY: the symbol has this signature in the library's C header.
         let destroy = *unsafe { library.get::<Destroy>(b"lottie_animation_destroy\0") }
             .map_err(|error| format!("resolve rlottie destroy: {error}"))?;
+        // SAFETY: the symbol has this signature in the library's C header.
         let render = *unsafe { library.get::<Render>(b"lottie_animation_render\0") }
             .map_err(|error| format!("resolve rlottie render: {error}"))?;
+        // SAFETY: the symbol has this signature in the library's C header.
         let init = unsafe { library.get::<Init>(b"lottie_init\0") }
             .ok()
             .map(|symbol| *symbol);
+        // SAFETY: the symbol has this signature in the library's C header.
         let shutdown = unsafe { library.get::<Shutdown>(b"lottie_shutdown\0") }
             .ok()
             .map(|symbol| *symbol);
         if let Some(init) = init {
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { init() };
         }
         let data = CString::new(json).map_err(|_| "Lottie JSON contains a NUL byte".to_string())?;
         let key = CString::new(format!("tlottie-android-{variant}"))
             .map_err(|error| format!("rlottie cache key: {error}"))?;
         let resource = c"";
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         let animation = unsafe { from_data(data.as_ptr(), key.as_ptr(), resource.as_ptr()) };
         if animation.is_null() {
             if let Some(shutdown) = shutdown {
+                // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
                 unsafe { shutdown() };
             }
             return Err(format!("{library_name} rejected the Lottie JSON"));
@@ -66,6 +74,7 @@ impl Rlottie {
     }
 
     pub fn render(&mut self, frame: f32, pixels: &mut [u32], width: u32, height: u32) {
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         unsafe {
             (self.render)(
                 self.animation,
@@ -81,11 +90,11 @@ impl Rlottie {
 
 impl Drop for Rlottie {
     fn drop(&mut self) {
-        unsafe {
-            (self.destroy)(self.animation);
-            if let Some(shutdown) = self.shutdown {
-                shutdown();
-            }
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+        unsafe { (self.destroy)(self.animation) };
+        if let Some(shutdown) = self.shutdown {
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+            unsafe { shutdown() };
         }
     }
 }

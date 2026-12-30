@@ -51,6 +51,7 @@ impl ThorvgCpu {
             .map_err(|error| format!("load libthorvg.so: {error}"))?;
         macro_rules! symbol {
             ($ty:ty, $name:literal) => {{
+                // SAFETY: the symbol has this signature in the library's C header.
                 *unsafe { library.get::<$ty>(concat!($name, "\0").as_bytes()) }
                     .map_err(|error| format!("resolve {}: {error}", $name))?
             }};
@@ -71,13 +72,18 @@ impl ThorvgCpu {
         let canvas_sync = symbol!(CanvasCall, "tvg_canvas_sync");
         let canvas_destroy = symbol!(CanvasCall, "tvg_canvas_destroy");
 
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         check(unsafe { engine_init(0) }, "tvg_engine_init")?;
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         let animation = unsafe { animation_new() };
         if animation.is_null() {
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { engine_term() };
             return Err("tvg_animation_new failed".to_string());
         }
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         let picture = unsafe { animation_picture(animation) };
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         let load = unsafe {
             picture_load(
                 picture,
@@ -89,28 +95,32 @@ impl ThorvgCpu {
             )
         };
         if let Err(error) = check(load, "tvg_picture_load_data") {
-            unsafe {
-                animation_del(animation);
-                engine_term();
-            }
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+            unsafe { animation_del(animation) };
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+            unsafe { engine_term() };
             return Err(error);
         }
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         let canvas = unsafe { canvas_create(0) };
         if canvas.is_null() {
-            unsafe {
-                animation_del(animation);
-                engine_term();
-            }
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+            unsafe { animation_del(animation) };
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+            unsafe { engine_term() };
             return Err("tvg_swcanvas_create failed".to_string());
         }
         check(
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { picture_size(picture, width as f32, height as f32) },
             "tvg_picture_set_size",
         )?;
         check(
+            // SAFETY: a live canvas; `pixels` holds width * height values and outlives the draws into it.
             unsafe { canvas_target(canvas, pixels.as_mut_ptr(), width, width, height, 1) },
             "tvg_swcanvas_set_target",
         )?;
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
         check(unsafe { canvas_add(canvas, picture) }, "tvg_canvas_add")?;
         Ok(Self {
             animation,
@@ -140,6 +150,7 @@ impl ThorvgCpu {
         height: u32,
     ) -> Result<(), String> {
         check(
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { (self.picture_size)(self.picture, width as f32, height as f32) },
             "tvg_picture_set_size",
         )?;
@@ -148,6 +159,7 @@ impl ThorvgCpu {
             || self.target_height != height
         {
             check(
+                // SAFETY: a live canvas; `pixels` holds width * height values and outlives the draws into it.
                 unsafe {
                     (self.canvas_target)(self.canvas, pixels.as_mut_ptr(), width, width, height, 1)
                 },
@@ -158,17 +170,21 @@ impl ThorvgCpu {
             self.target_height = height;
         }
         check_frame(
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { (self.animation_frame)(self.animation, frame.max(0.0)) },
         )?;
         check(
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { (self.canvas_update)(self.canvas) },
             "tvg_canvas_update",
         )?;
         check(
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { (self.canvas_draw)(self.canvas, true) },
             "tvg_canvas_draw",
         )?;
         check(
+            // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
             unsafe { (self.canvas_sync)(self.canvas) },
             "tvg_canvas_sync",
         )
@@ -196,11 +212,12 @@ fn check_frame(result: ResultCode) -> Result<(), String> {
 
 impl Drop for ThorvgCpu {
     fn drop(&mut self) {
-        unsafe {
-            (self.canvas_destroy)(self.canvas);
-            (self.animation_del)(self.animation);
-            (self.engine_term)();
-        }
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+        unsafe { (self.canvas_destroy)(self.canvas) };
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+        unsafe { (self.animation_del)(self.animation) };
+        // SAFETY: a function of the loaded library with its header's signature, on live handles of this value.
+        unsafe { (self.engine_term)() };
     }
 }
 

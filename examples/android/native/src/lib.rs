@@ -1,3 +1,5 @@
+#![deny(unsafe_op_in_unsafe_fn, clippy::undocumented_unsafe_blocks, clippy::multiple_unsafe_ops_per_block)]
+
 mod rlottie;
 mod thorvg;
 
@@ -234,6 +236,7 @@ fn render_rlottie(
                 | ((*pixel & 0x0000_00ff) << 16);
         }
     }
+    // SAFETY: u32 and i32 have the same size and alignment; the same pixels, read only.
     let signed = unsafe {
         std::slice::from_raw_parts(state.pixels.as_ptr().cast::<i32>(), state.pixels.len())
     };
@@ -275,6 +278,7 @@ pub extern "system" fn Java_com_example_tlottie_NativeBridge_renderThorvgCpu(
             .as_mut()
             .expect("ThorVG CPU initialized above")
             .render(frame, &mut state.pixels, width, height)?;
+        // SAFETY: u32 and i32 have the same size and alignment; the same pixels, read only.
         let signed = unsafe {
             std::slice::from_raw_parts(state.pixels.as_ptr().cast::<i32>(), state.pixels.len())
         };
